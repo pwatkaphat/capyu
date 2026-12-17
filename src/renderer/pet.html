@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>CapyU Pet</title>
+<link rel="stylesheet" href="pet.css">
+</head>
+<body>
+  <div id="stage">
+    <div id="bubble" class="hidden"><span id="bubble-text"></span></div>
+    <div id="fx"></div>
+    <svg id="capy" class="chill" viewBox="0 0 120 108" width="120" height="108" aria-label="Capy">
+      <ellipse class="shadow" cx="60" cy="102" rx="38" ry="5" fill="rgba(0,0,0,.28)"/>
+      <g id="body-g">
+        <!-- feet -->
+        <ellipse cx="38" cy="96" rx="11" ry="6" fill="#8a5a30" stroke="#3a2a20" stroke-width="2.5"/>
+        <ellipse cx="82" cy="96" rx="11" ry="6" fill="#8a5a30" stroke="#3a2a20" stroke-width="2.5"/>
+        <!-- body -->
+        <ellipse cx="60" cy="74" rx="46" ry="26" fill="#b27a42" stroke="#3a2a20" stroke-width="2.5"/>
+        <ellipse cx="60" cy="82" rx="30" ry="14" fill="#c99560" opacity=".55"/>
+        <!-- ears -->
+        <ellipse cx="34" cy="30" rx="8" ry="7" fill="#9a6535" stroke="#3a2a20" stroke-width="2.5"/>
+        <ellipse cx="86" cy="30" rx="8" ry="7" fill="#9a6535" stroke="#3a2a20" stroke-width="2.5" class="ear-r"/>
+        <ellipse cx="34" cy="31" rx="3.5" ry="3" fill="#d9a678"/>
+        <ellipse cx="86" cy="31" rx="3.5" ry="3" fill="#d9a678"/>
+        <!-- head -->
+        <rect x="26" y="24" width="68" height="46" rx="23" fill="#c08650" stroke="#3a2a20" stroke-width="2.5"/>
+        <!-- snout -->
+        <rect x="42" y="46" width="36" height="22" rx="11" fill="#8a5a30" stroke="#3a2a20" stroke-width="2"/>
+        <ellipse cx="53" cy="53" rx="2.4" ry="1.8" fill="#2b1b12"/>
+        <ellipse cx="67" cy="53" rx="2.4" ry="1.8" fill="#2b1b12"/>
+        <!-- mouths -->
+        <path class="m-chill" d="M52 61 Q60 67 68 61" fill="none" stroke="#2b1b12" stroke-width="2" stroke-linecap="round"/>
+        <path class="m-worry" d="M52 63 Q56 59 60 63 Q64 67 68 63" fill="none" stroke="#2b1b12" stroke-width="2" stroke-linecap="round"/>
+        <ellipse class="m-panic" cx="60" cy="63" rx="5" ry="4.5" fill="#5a1f1f" stroke="#2b1b12" stroke-width="2"/>
+        <!-- cheeks -->
+        <ellipse cx="34" cy="55" rx="6" ry="3.6" fill="#e58a7a" opacity=".55"/>
+        <ellipse cx="86" cy="55" rx="6" ry="3.6" fill="#e58a7a" opacity=".55"/>
+        <!-- eyes -->
+        <g class="eyes e-open">
+          <g class="eye-l"><ellipse cx="45" cy="42" rx="4.2" ry="4.8" fill="#2b1b12"/><circle cx="46.5" cy="40" r="1.5" fill="#fff"/></g>
+          <g class="eye-r"><ellipse cx="75" cy="42" rx="4.2" ry="4.8" fill="#2b1b12"/><circle cx="76.5" cy="40" r="1.5" fill="#fff"/></g>
+        </g>
+        <g class="eyes e-happy"><path d="M40 43 Q45 37 50 43" fill="none" stroke="#2b1b12" stroke-width="2.6" stroke-linecap="round"/><path d="M70 43 Q75 37 80 43" fill="none" stroke="#2b1b12" stroke-width="2.6" stroke-linecap="round"/></g>
+        <g class="eyes e-wide">
+          <circle cx="45" cy="42" r="7" fill="#fff" stroke="#2b1b12" stroke-width="2"/><circle cx="75" cy="42" r="7" fill="#fff" stroke="#2b1b12" stroke-width="2"/>
+          <circle cx="45" cy="42" r="2.6" fill="#2b1b12"/><circle cx="75" cy="42" r="2.6" fill="#2b1b12"/>
+        </g>
+        <g class="brows"><path d="M38 33 L51 36" stroke="#2b1b12" stroke-width="2.4" stroke-linecap="round"/><path d="M82 33 L69 36" stroke="#2b1b12" stroke-width="2.4" stroke-linecap="round"/></g>
+        <path class="sweat" d="M93 36 Q97 44 93 48 Q89 44 93 36Z" fill="#7cc8ff" stroke="#3a7fb0" stroke-width="1.5"/>
+        <!-- yuzu -->
+        <g class="yuzu"><circle cx="60" cy="20" r="9" fill="#f6a623" stroke="#3a2a20" stroke-width="2.5"/><path d="M60 11 Q66 5 72 9 Q66 13 60 11Z" fill="#6ccb5f" stroke="#3a2a20" stroke-width="1.8"/><circle cx="57" cy="18" r="2" fill="#ffd98a"/></g>
+      </g>
+    </svg>
+  </div>
+  <script src="forecast-ui.js"></script>
+  <script src="pet.js"></script>
+</body>
+</html>

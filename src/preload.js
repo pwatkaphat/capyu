@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('capy', {
   init: () => ipcRenderer.invoke('init'),
+  forecast: () => ipcRenderer.invoke('forecast'),
   detectProviders: () => ipcRenderer.invoke('detect-providers'),
   refresh: id => ipcRenderer.invoke('refresh', id),
   saveProvider: (inst, secretPatch) => ipcRenderer.invoke('save-provider', inst, secretPatch),
@@ -15,6 +16,10 @@ contextBridge.exposeInMainWorld('capy', {
   onConfig: cb => ipcRenderer.on('config', (_e, c) => cb(c)),
   barSize: w => ipcRenderer.send('bar-size', w),
   barClick: () => ipcRenderer.send('bar-click'),
+  petClick: () => ipcRenderer.send('pet-click'),
+  petMenu: () => ipcRenderer.send('pet-menu'),
+  petMove: (dx, dy) => ipcRenderer.send('pet-move', dx, dy),
+  petDrop: () => ipcRenderer.send('pet-drop'),
   barMenu: () => ipcRenderer.send('bar-menu'),
   openLog: () => ipcRenderer.send('open-log'),
   testNotify: () => ipcRenderer.send('test-notify'),

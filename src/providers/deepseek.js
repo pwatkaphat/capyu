@@ -41,13 +41,13 @@ module.exports = {
     if (budget) {
       const used = Math.max(0, budget - total);
       meters.push({
-        label: 'เครดิตที่ใช้ไป',
+        label: 'เครดิตที่ใช้ไป', value: total, unit: sym, kind: 'balance',
         pct: clampPct((used / budget) * 100),
         detail: `คงเหลือ ${sym}${total.toFixed(2)} / ${sym}${budget.toFixed(2)}`,
       });
     } else {
       meters.push({
-        label: 'ยอดคงเหลือ',
+        label: 'ยอดคงเหลือ', value: total, unit: sym, kind: 'balance',
         pct: data.is_available === false ? 100 : null,
         detail: `${sym}${total.toFixed(2)}`,
       });

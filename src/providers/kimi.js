@@ -31,8 +31,8 @@ module.exports = {
     if (Number(d.voucher_balance) > 0) parts.push(`โบนัส ${sym}${Number(d.voucher_balance).toFixed(2)}`);
     if (Number(d.cash_balance) > 0) parts.push(`เติมเอง ${sym}${Number(d.cash_balance).toFixed(2)}`);
     const meter = budget
-      ? { label: 'เครดิตที่ใช้ไป', pct: clampPct(((budget - avail) / budget) * 100), detail: `คงเหลือ ${sym}${avail.toFixed(2)} / ${sym}${budget.toFixed(2)}` }
-      : { label: 'ยอดคงเหลือ', pct: avail <= 0 ? 100 : null, detail: `${sym}${avail.toFixed(2)}` };
+      ? { label: 'เครดิตที่ใช้ไป', value: avail, unit: sym, kind: 'balance', pct: clampPct(((budget - avail) / budget) * 100), detail: `คงเหลือ ${sym}${avail.toFixed(2)} / ${sym}${budget.toFixed(2)}` }
+      : { label: 'ยอดคงเหลือ', value: avail, unit: sym, kind: 'balance', pct: avail <= 0 ? 100 : null, detail: `${sym}${avail.toFixed(2)}` };
     return { plan: cn ? 'CNY' : 'USD', meters: [meter], note: avail <= 0 ? 'เครดิตหมด (ใช้งานไม่ได้)' : parts.join(' · '), creditAvailable: avail > 0 };
   },
 };

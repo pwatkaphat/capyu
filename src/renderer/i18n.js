@@ -40,6 +40,7 @@
     ['เปิดพร้อม Windows', 'Start with Windows', '开机自启'],
     ['ปักหมุด (ไม่ซ่อนเมื่อคลิกที่อื่น · ลากหัวเพื่อย้าย)', 'Pin (stays open when clicking elsewhere · drag the header to move)', '固定（点击别处不隐藏 · 拖动标题栏可移动）'],
     ['แสดงแถบบน Taskbar (ลาก ⋮ เลื่อน · คลิกขวาเปิดเมนู)', 'Show strip on the taskbar (drag ⋮ to move · right-click for menu)', '在任务栏显示状态条（拖动 ⋮ 移动 · 右键打开菜单）'],
+    ['แสดงตัว Capy (pet) บนหน้าจอ (คลิก = เปิด · ลากย้าย · คลิกขวา = เมนู)', 'Show the Capy pet on screen (click = open · drag = move · right-click = menu)', '在屏幕上显示 Capy 宠物（点击 = 打开 · 拖动 = 移动 · 右键 = 菜单）'],
     ['ทดสอบแจ้งเตือน', 'Test notification', '测试通知'], ['ตรวจหา CLI ในเครื่อง', 'Detect local CLIs', '检测本机 CLI'],
     ['รีเซ็ตตำแหน่งแถบ', 'Reset strip position', '重置状态条位置'], ['เปิดไฟล์ log', 'Open log file', '打开日志文件'],
     ['ทุกอย่างทำงานในเครื่องคุณ ไม่มี server ไม่มีค่าบริการ', 'Everything runs on your PC — no server, no fees.', '一切都在您的电脑本地运行，无服务器，无费用。'],

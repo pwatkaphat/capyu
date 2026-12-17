@@ -3,7 +3,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let catalog = [], config = { providers: [] }, state = {}, icons = {}, version = '';
-let view = 'main';          // main | settings | pick | edit
+let view = 'main';          // main | settings | pick | edit | forecast
+let forecastData = null;
 let editing = null;         // { inst, isNew, fromMain }
 let confirmRemoveId = null;
 let confirmTimer = null;
@@ -180,8 +181,18 @@ function fieldsForEdit(inst) {
   ];
 }
 
+async function loadForecast() {
+  try { forecastData = await capy.forecast(); } catch { forecastData = { items: [], totals: {}, asOf: '' }; }
+  if (view === 'forecast') render();
+}
 function renderSettings() {
   const el = $('#view-settings');
+  if (view === 'forecast') {
+    el.innerHTML = forecastData ? window.FU.render(config.langResolved || 'th', forecastData, {
+      titleOf, glyphHtml, instById: id => config.providers.find(p => p.id === id), color: inst => typeOf(inst.type).color || '#60cdff',
+    }) : '<div class="about">…</div>';
+    return;
+  }
   if (view === 'pick') {
     el.innerHTML = `<div class="sec-title">เลือกบริการที่จะเพิ่ม</div>
       <div class="type-grid">${catalog.map(c => `
@@ -220,6 +231,7 @@ function renderSettings() {
     return;
   }
   el.innerHTML = `
+    <button class="big-btn" data-forecast>${esc(window.FU.t(config.langResolved || 'th', 'open'))}</button>
     <div class="sec-title">บริการที่แสดง</div>
     ${config.providers.map((p, i) => `
       <div class="row-item ${p.enabled ? '' : 'off'}">
@@ -241,6 +253,7 @@ function renderSettings() {
     <div class="pref"><span>เปิดพร้อม Windows</span><input type="checkbox" class="px-check" id="pref-auto" ${config.autoStart ? 'checked' : ''}></div>
     <div class="pref"><span>ปักหมุด (ไม่ซ่อนเมื่อคลิกที่อื่น · ลากหัวเพื่อย้าย)</span><input type="checkbox" class="px-check" id="pref-pin" ${config.pinned ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงแถบบน Taskbar (ลาก ⋮ เลื่อน · คลิกขวาเปิดเมนู)</span><input type="checkbox" class="px-check" id="pref-bar" ${config.showBar !== false ? 'checked' : ''}></div>
+    <div class="pref"><span>แสดงตัว Capy (pet) บนหน้าจอ (คลิก = เปิด · ลากย้าย · คลิกขวา = เมนู)</span><input type="checkbox" class="px-check" id="pref-pet" ${config.showPet !== false ? 'checked' : ''}></div>
     <div class="btn-wrap">
       <button class="small-btn" id="pref-testnotify">ทดสอบแจ้งเตือน</button>
       <button class="small-btn" id="pref-detect">ตรวจหา CLI ในเครื่อง</button>
@@ -306,9 +319,11 @@ document.addEventListener('click', async e => {
   if (d.back !== undefined) {
     clearConfirm();
     if (view === 'edit' && editing?.fromMain) view = 'main';
-    else view = view === 'edit' && !editing?.isNew ? 'settings' : view === 'edit' ? 'pick' : view === 'pick' ? 'settings' : 'main';
+    else view = view === 'forecast' ? 'settings' : view === 'edit' && !editing?.isNew ? 'settings' : view === 'edit' ? 'pick' : view === 'pick' ? 'settings' : 'main';
     return render();
   }
+  if (d.forecast !== undefined) { clearConfirm(); view = 'forecast'; forecastData = null; render(); return loadForecast(); }
+  if (d.fcRefresh !== undefined) { forecastData = null; render(); return loadForecast(); }
   if (d.add !== undefined) { clearConfirm(); view = 'pick'; return render(); }
   if (d.pick) {
     clearConfirm();
@@ -370,6 +385,7 @@ document.addEventListener('click', async e => {
   }
   if (b.id === 'pref-auto') { config = await capy.savePrefs({ autoStart: b.checked }); return; }
   if (b.id === 'pref-pin') { config = await capy.savePrefs({ pinned: b.checked }); return render(); }
+  if (b.id === 'pref-pet') { config = await capy.savePrefs({ showPet: b.checked }); return; }
   if (b.id === 'pref-bar') { config = await capy.savePrefs({ showBar: b.checked }); return; }
   if (b.id === 'pref-testnotify') { capy.testNotify?.(); return; }
   if (b.id === 'pref-detect') {

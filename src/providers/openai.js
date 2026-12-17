@@ -31,7 +31,7 @@ module.exports = {
 
     const budget = Number(settings.budget) > 0 ? Number(settings.budget) : null;
     const meters = [{
-      label: 'ใช้จ่ายเดือนนี้',
+      label: 'ใช้จ่ายเดือนนี้', value: total, unit: '$', kind: 'spend',
       pct: budget ? clampPct((total / budget) * 100) : null,
       detail: budget ? `$${total.toFixed(2)} / $${budget.toFixed(2)}` : `$${total.toFixed(2)}`,
       resetsAt: next.toISOString(),

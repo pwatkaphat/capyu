@@ -105,6 +105,18 @@ function loadStateCache() {
     }
   } catch {}
 }
+
+// ---------- usage history (powers the plan forecast; numbers only) ----------
+const forecast = require('./forecast');
+const HIST_FILE = () => path.join(DATA(), 'usage-history.json');
+let history = null, histTimer = null;
+function loadHistory() { if (!history) history = forecast.load(HIST_FILE()); return history; }
+function recordHistory(inst, data) {
+  try { forecast.record(loadHistory(), inst, data, Date.now()); } catch (e) { log('history', e.message); }
+  if (histTimer) return;
+  histTimer = setTimeout(() => { histTimer = null; try { fs.mkdirSync(DATA(), { recursive: true }); forecast.save(HIST_FILE(), history); } catch {} }, 120000);
+}
+
 function saveStateCacheSoon() {
   if (stateSaveTimer) return;
   stateSaveTimer = setTimeout(() => {
@@ -310,7 +322,7 @@ function checkAllBillingAlerts() {
     if (inst.enabled) checkBillingAlert(inst, state[inst.id]?.data);
   }
 }
-function sendAll(ch, data) { for (const w of [win, bar]) if (w && !w.isDestroyed()) w.webContents.send(ch, data); }
+function sendAll(ch, data) { for (const w of [win, bar, pet]) if (w && !w.isDestroyed()) w.webContents.send(ch, data); }
 function push() { sendAll('state', state); updateTray(); }
 
 function intervalMsFor(inst) {
@@ -336,6 +348,7 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
     log('ok', inst.type, inst.id, `took=${Date.now() - t0}ms`, (data.meters || []).map(m => `${m.label}=${m.pct == null ? (m.detail || '-') : Math.round(m.pct)}`).join(' | '));
     checkAlerts(inst, data);
     checkBillingAlert(inst, data);
+    recordHistory(inst, data);
     saveStateCacheSoon();
   } catch (e) {
     if (e.status === 429 || /Rate Limit|429/i.test(e.message || '')) {
@@ -409,8 +422,15 @@ function positionWindow(anchor) {
   const wa = d.workArea;
   let x = Math.round(tb.x + tb.width / 2 - W / 2);
   let y = tb.y < wa.y + wa.height / 2 ? wa.y + 8 : wa.y + wa.height - H - 8; // taskbar top or bottom
-  if (tb.x === 0 && tb.y === 0) { x = wa.x + wa.width - W - 12; y = wa.y + wa.height - H - 12; }
+  if (anchor && anchor.isPet) {                                   // next to the pet, never on top of it
+    x = tb.x - W - 8 >= wa.x ? tb.x - W - 8 : tb.x + tb.width + 8;
+    y = Math.min(Math.max(tb.y + tb.height - H, wa.y + 8), wa.y + wa.height - H - 8);
+  } else if (tb.x === 0 && tb.y === 0) { x = wa.x + wa.width - W - 12; y = wa.y + wa.height - H - 12; }
   x = Math.min(Math.max(x, wa.x + 8), wa.x + wa.width - W - 8);
+  if (pet && !pet.isDestroyed() && pet.isVisible()) {            // keep the pet visible beside the popup
+    const pb = pet.getBounds();
+    if (x < pb.x + pb.width && x + W > pb.x && y < pb.y + pb.height && y + H > pb.y && pb.x - W - 8 >= wa.x) x = pb.x - W - 8;
+  }
   win.setPosition(x, y, false);
 }
 
@@ -466,6 +486,46 @@ function createBar() {
   });
   bar.on('closed', () => { bar = null; });
 }
+// ---------- Capy desktop pet ----------
+// A small transparent always-on-top window with the mascot (click = open CapyU, drag = move, right-click = menu).
+let pet = null;
+const PET_W = 240, PET_H = 210;
+function placePet() {
+  if (!pet || pet.isDestroyed()) return;
+  const wa = screen.getPrimaryDisplay().workArea;
+  let x = Number.isFinite(config.petX) ? config.petX : wa.x + wa.width - PET_W - 8;
+  let y = Number.isFinite(config.petY) ? config.petY : wa.y + wa.height - PET_H + 4;
+  const d = screen.getDisplayNearestPoint({ x: x + PET_W / 2, y: y + PET_H / 2 }).bounds;
+  x = Math.max(d.x - PET_W / 2, Math.min(x, d.x + d.width - PET_W / 2)); y = Math.max(d.y, Math.min(y, d.y + d.height - PET_H / 2));
+  pet.setPosition(Math.round(x), Math.round(y));
+}
+function createPet() {
+  if (pet && !pet.isDestroyed()) return;
+  pet = new BrowserWindow({
+    width: PET_W, height: PET_H, show: false, frame: false, resizable: false, skipTaskbar: true, transparent: true,
+    hasShadow: false, alwaysOnTop: true, fullscreenable: false, maximizable: false, minimizable: false, focusable: false,
+    backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  pet.setAlwaysOnTop(true, 'screen-saver');
+  pet.loadFile(path.join(__dirname, 'renderer', 'pet.html'));
+  pet.once('ready-to-show', () => { placePet(); pet.showInactive(); });
+  pet.on('closed', () => { pet = null; });
+}
+function destroyPet() { if (pet && !pet.isDestroyed()) pet.destroy(); pet = null; }
+ipcMain.on('pet-click', () => toggle(undefined, pet && !pet.isDestroyed() ? { ...pet.getBounds(), isPet: true } : undefined));
+ipcMain.on('pet-move', (_e, dx, dy) => { if (!pet || pet.isDestroyed()) return; const [x, y] = pet.getPosition(); pet.setPosition(Math.round(x + Number(dx) || x), Math.round(y + Number(dy) || y)); });
+ipcMain.on('pet-drop', () => { if (!pet || pet.isDestroyed()) return; const [x, y] = pet.getPosition(); config.petX = x; config.petY = y; saveConfig(config); });
+ipcMain.on('pet-menu', () => {
+  if (!pet || pet.isDestroyed()) return;
+  Menu.buildFromTemplate([
+    { label: tr('เปิด CapyU'), click: () => toggle(true, pet && !pet.isDestroyed() ? { ...pet.getBounds(), isPet: true } : undefined) },
+    { label: tr('รีเฟรชตอนนี้'), click: () => refreshAll({ manual: true }) },
+    { label: { th: 'ซ่อนตัว Capy', en: 'Hide Capy', zh: '隐藏 Capy' }[curLang()], click: () => { config.showPet = false; saveConfig(config); destroyPet(); sendAll('config', publicConfig()); } },
+    { type: 'separator' },
+    { label: tr('ออก'), click: () => { app.isQuitting = true; app.quit(); } },
+  ]).popup();
+});
 function destroyBar() { if (bar && !bar.isDestroyed()) bar.destroy(); bar = null; }
 // Windows raises the taskbar above other windows when it is clicked; keep the bar on top.
 barTopTimer = setInterval(() => { if (bar && !bar.isDestroyed() && bar.isVisible()) bar.moveTop(); }, 2000);
@@ -520,6 +580,7 @@ function publicConfig() {
   };
 }
 
+ipcMain.handle('forecast', () => forecast.estimateAll(loadHistory(), config, state, Date.now()));
 ipcMain.handle('init', () => ({ catalog: providers.catalog(), config: publicConfig(), state, icons: iconMap(), version: app.getVersion() }));
 ipcMain.handle('pick-icon', async (_e, id) => {
   const r = await dialog.showOpenDialog(win, { title: 'เลือกรูปโลโก้', properties: ['openFile'],
@@ -579,7 +640,7 @@ ipcMain.handle('remove-provider', (_e, id) => {
   saveConfig(config);
   const s = loadSecrets(); delete s[id]; saveSecrets(s);
   if (loadIcons()['user:' + id]) { delete icons['user:' + id]; saveIcons(); }
-  delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); push();
+  delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); forecast.forget(loadHistory(), id); push();
   sendAll('config', publicConfig());
   return publicConfig();
 });
@@ -608,6 +669,7 @@ ipcMain.handle('save-prefs', (_e, prefs) => {
   if (prefs.pinned !== undefined) config.pinned = !!prefs.pinned;
   if (prefs.autoStart !== undefined) setAutoStart(prefs.autoStart);
   if (prefs.lang !== undefined) config.lang = ['auto', 'th', 'en', 'zh'].includes(prefs.lang) ? prefs.lang : 'auto';
+  if (prefs.showPet !== undefined) { config.showPet = !!prefs.showPet; config.showPet ? createPet() : destroyPet(); }
   if (prefs.showBar !== undefined) { config.showBar = !!prefs.showBar; config.showBar ? createBar() : destroyBar(); }
   if (prefs.resetBar) { delete config.barLeft; placeBar(); }
   saveConfig(config); schedule();
@@ -664,7 +726,8 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   if (config.showBar !== false) createBar();
-  screen.on('display-metrics-changed', placeBar);
+  if (config.showPet !== false) createPet();
+  screen.on('display-metrics-changed', () => { placeBar(); placePet(); });
   screen.on('display-added', placeBar);
   screen.on('display-removed', placeBar);
   schedule();

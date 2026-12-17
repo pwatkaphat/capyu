@@ -16,6 +16,7 @@
   const isBar = /bar\.html$/i.test(location.pathname);
   window.capy = {
     init: () => inv('init'),
+    forecast: () => inv('forecast'),
     detectProviders: () => inv('detect-providers'),
     refresh: id => inv('refresh', id),
     saveProvider: (inst, secretPatch) => inv('save-provider', inst, secretPatch),
@@ -29,6 +30,10 @@
     resetIcon: id => inv('reset-icon', id),
     barSize: w => snd('bar-size', isBar ? w - 4 : w),
     barClick: () => snd('bar-click'),
+    petClick: () => snd('pet-click'),
+    petMenu: () => snd('pet-menu'),
+    petMove: (dx, dy) => snd('pet-move', dx, dy),
+    petDrop: () => snd('pet-drop'),
     barMenu: () => snd('bar-menu'),
     openLog: () => snd('open-log'),
     testNotify: () => snd('test-notify'),

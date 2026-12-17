@@ -224,6 +224,79 @@ routes = [
     fail++;
   }
 
+  // Plan forecast (history + estimate)
+  try {
+    const F = require('../src/forecast');
+    const D = 86400e3, W = 7 * D;
+    const t0 = Date.UTC(2026, 11, 16, 12, 0, 0);                       // "now"
+    const cfgOf = (...insts) => ({ providers: insts.map(i => ({ ...i, enabled: true })) });
+    const claudeData = (pct, endMs, plan = 'PRO', tier = 'default_claude_ai') => ({ plan, tier, meters: [
+      { key: 'five_hour', label: 'รอบ 5 ชม.', pct: 10, resetsAt: new Date(t0 + 3600e3).toISOString() },
+      { key: 'seven_day', label: 'สัปดาห์ (ทุกโมเดล)', pct, resetsAt: new Date(endMs).toISOString() }] });
+    const feedWeeks = (h, inst, peaks, plan, tier) => {            // closed weekly cycles ending 1..n weeks ago, sampled up to the end
+      peaks.forEach((pk, i) => { const end = t0 - (peaks.length - i - 1) * W - 2 * D; for (const f of [0.3, 0.7, 0.99]) F.record(h, inst, claudeData(pk * f, end, plan, tier), end - W * (1 - f)); });
+    };
+    const inst = { id: 'claude-1', type: 'claude' };
+
+    // 1) Pro user who hits the weekly limit most weeks -> upgrade to Max 5x (+$80)
+    let h = { v: 1, inst: {} }; feedWeeks(h, inst, [100, 100, 98, 100]);
+    F.record(h, inst, claudeData(60, t0 + 3 * D), t0 - 4 * D + 1);
+    let st = { 'claude-1': { data: claudeData(60, t0 + 3 * D) } };
+    let est = F.estimateAll(h, cfgOf(inst), st, t0).items[0];
+    assert.strictEqual(est.verdict, 'upgrade'); assert.strictEqual(est.recommended, 'Max 5x'); assert.strictEqual(est.delta, 80);
+    assert.strictEqual(est.confidence, 'high'); assert.ok(est.limitHit);
+
+    // 2) Max 5x user who barely uses it -> downgrade to Pro (-$80)
+    h = { v: 1, inst: {} }; feedWeeks(h, inst, [8, 12, 10, 14], 'MAX', 'default_claude_max_5x');
+    st = { 'claude-1': { data: claudeData(10, t0 + 5 * D, 'MAX', 'default_claude_max_5x') } };
+    est = F.estimateAll(h, cfgOf(inst), st, t0).items[0];
+    assert.strictEqual(est.verdict, 'downgrade'); assert.strictEqual(est.recommended, 'Pro'); assert.strictEqual(est.delta, -80);
+
+    // 3) Max with unknown tier -> thresholds only, no money
+    h = { v: 1, inst: {} }; feedWeeks(h, inst, [8, 12, 10, 14], 'MAX', '');
+    st = { 'claude-1': { data: claudeData(10, t0 + 5 * D, 'MAX', '') } };
+    est = F.estimateAll(h, cfgOf(inst), st, t0).items[0];
+    assert.strictEqual(est.verdict, 'underused'); assert.strictEqual(est.currentPrice, null); assert.strictEqual(est.delta, undefined);
+
+    // 4) Cold start (no closed cycle): extrapolate the running week, low confidence, never a downgrade
+    h = { v: 1, inst: {} }; const endIn = t0 + 4 * D + 1 * 3600e3;
+    F.record(h, inst, claudeData(43, endIn), t0);
+    st = { 'claude-1': { data: claudeData(43, endIn) } };
+    est = F.estimateAll(h, cfgOf(inst), st, t0).items[0];
+    assert.strictEqual(est.confidence, 'low'); assert.ok(est.weekly.projPct >= 95 && est.weekly.projPct <= 110, 'proj ' + est.weekly.projPct);
+    assert.strictEqual(est.verdict, 'watch'); assert.strictEqual(est.delta, 0);   // one partial week never triggers a paid upgrade
+    h = { v: 1, inst: {} }; F.record(h, inst, claudeData(5, endIn), t0);
+    est = F.estimateAll(h, cfgOf(inst), { 'claude-1': { data: claudeData(5, endIn) } }, t0).items[0];
+    assert.notStrictEqual(est.verdict, 'downgrade'); assert.strictEqual(est.confidence, 'low');
+
+    // 5) Pay-as-you-go spend: $16 on Dec 16 -> ~ $31/month; user price override works
+    const oai = { id: 'openai-1', type: 'openai' }; h = { v: 1, inst: {} };
+    for (let d = 1; d <= 16; d++) F.record(h, oai, { plan: 'API', meters: [{ label: 'ใช้จ่ายเดือนนี้', pct: null, value: d, unit: '$', kind: 'spend' }] }, Date.UTC(2026, 11, d, 12));
+    let est5 = F.estimateAll(h, cfgOf(oai), { 'openai-1': { data: { meters: [{ label: 'ใช้จ่ายเดือนนี้', value: 16, kind: 'spend' }] } } }, t0);
+    assert.ok(Math.abs(est5.items[0].projected - 31) < 2, 'projected ' + est5.items[0].projected);
+    assert.strictEqual(est5.totals.apiCount, 1); assert.ok(est5.items[0].suggestedBudget >= est5.items[0].projected);
+
+    // 6) Prepaid balance burn: $10 -> $7 over 3 days => ~$1/day => 7 days left
+    const ds = { id: 'deepseek-1', type: 'deepseek' }; h = { v: 1, inst: {} };
+    [10, 9, 8, 7].forEach((v, i) => F.record(h, ds, { plan: 'USD', meters: [{ label: 'ยอดคงเหลือ', pct: null, value: v, unit: '$', kind: 'balance' }] }, Date.UTC(2026, 11, 13 + i, 12)));
+    const e6 = F.estimateAll(h, cfgOf(ds), { 'deepseek-1': { data: { meters: [{ label: 'ยอดคงเหลือ', value: 7, kind: 'balance' }] } } }, t0).items[0];
+    assert.strictEqual(e6.verdict, 'balance'); assert.strictEqual(e6.daysLeft, 7); assert.strictEqual(e6.perMonth, 30);
+
+    // 7) Price override + persistence + pruning + detectTier never guesses
+    h = { v: 1, inst: {} }; feedWeeks(h, inst, [100, 100, 100, 100]);
+    est = F.estimateAll(h, { providers: [{ ...inst, enabled: true }], planPrices: { claude: { max5: 90 } } }, { 'claude-1': { data: claudeData(90, t0 + 3 * D) } }, t0).items[0];
+    assert.strictEqual(est.delta, 70);
+    const f = path.join(tmp, 'hist.json'); F.save(f, h); assert.deepStrictEqual(F.load(f), JSON.parse(JSON.stringify(h)));
+    for (let i = 0; i < 120; i++) F.record(h, inst, claudeData(50, t0 + i * W), t0);
+    assert.ok(Object.keys(h.inst['claude-1'].meters.seven_day.cycles).length <= 60);
+    assert.strictEqual(F.detectTier('claude', 'MAX', 'default_claude_ai'), null); assert.strictEqual(F.detectTier('chatgpt', 'PRO', ''), null);
+    assert.strictEqual(F.detectTier('chatgpt', 'PLUS', ''), 'plus'); assert.strictEqual(F.detectTier('claude', 'MAX', 'default_claude_max_20x'), 'max20');
+    console.log('✔ plan forecast (limit-hit upgrade, underused downgrade, unknown tier, cold start, spend, balance, overrides, persistence)');
+  } catch (e) {
+    console.error('✖ FAIL plan forecast:', e.stack || e.message);
+    fail++;
+  }
+
   // Test bundled SVG mascot icons for AI providers + GitHub
   try {
     const cat = Object.fromEntries(providers.catalog().map(c => [c.type, c]));

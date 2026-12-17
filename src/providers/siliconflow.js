@@ -28,8 +28,8 @@ module.exports = {
     const sym = cn ? '¥' : '$';
     const budget = Number(settings.budget) > 0 ? Number(settings.budget) : null;
     const meter = budget
-      ? { label: 'เครดิตที่ใช้ไป', pct: clampPct(((budget - total) / budget) * 100), detail: `คงเหลือ ${sym}${total.toFixed(2)} / ${sym}${budget.toFixed(2)}` }
-      : { label: 'ยอดคงเหลือ', pct: total <= 0 ? 100 : null, detail: `${sym}${total.toFixed(2)}` };
+      ? { label: 'เครดิตที่ใช้ไป', value: total, unit: sym, kind: 'balance', pct: clampPct(((budget - total) / budget) * 100), detail: `คงเหลือ ${sym}${total.toFixed(2)} / ${sym}${budget.toFixed(2)}` }
+      : { label: 'ยอดคงเหลือ', value: total, unit: sym, kind: 'balance', pct: total <= 0 ? 100 : null, detail: `${sym}${total.toFixed(2)}` };
     return { plan: cn ? 'CNY' : 'USD', meters: [meter], note: total <= 0 ? 'เครดิตหมด (ใช้งานไม่ได้)' : (charge > 0 && charge !== total ? `เติมเอง ${sym}${charge.toFixed(2)}` : ''), creditAvailable: total > 0 };
   },
 };

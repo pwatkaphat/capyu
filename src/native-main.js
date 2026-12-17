@@ -219,6 +219,18 @@ function loadStateCache() {
     }
   } catch {}
 }
+
+// ---------- usage history (powers the plan forecast; numbers only) ----------
+const forecast = require('./forecast');
+const HIST_FILE = () => path.join(DATA, 'usage-history.json');
+let history = null, histTimer = null;
+function loadHistory() { if (!history) history = forecast.load(HIST_FILE()); return history; }
+function recordHistory(inst, data) {
+  try { forecast.record(loadHistory(), inst, data, Date.now()); } catch (e) { log('history', e.message); }
+  if (histTimer) return;
+  histTimer = setTimeout(() => { histTimer = null; try { fs.mkdirSync(DATA, { recursive: true }); forecast.save(HIST_FILE(), history); } catch {} }, 120000);
+}
+
 function saveStateCacheSoon() {
   if (stateSaveTimer) return;
   stateSaveTimer = setTimeout(() => {
@@ -295,7 +307,7 @@ function updateTray() {
   if (msg !== lastTray) { lastTray = msg; out({ t: 'op', op: 'tray', ...JSON.parse(msg) }); }
 }
 function push() { sendAll('state', state); updateTray(); }
-function pushCfg() { hostOp('cfg', { lang: lang(), pinned: !!config.pinned, showBar: config.showBar !== false, barLeft: Number.isFinite(config.barLeft) ? config.barLeft : null }); }
+function pushCfg() { hostOp('cfg', { lang: lang(), pinned: !!config.pinned, showBar: config.showBar !== false, barLeft: Number.isFinite(config.barLeft) ? config.barLeft : null, showPet: config.showPet !== false, petX: Number.isFinite(config.petX) ? config.petX : null, petY: Number.isFinite(config.petY) ? config.petY : null }); }
 
 // ---------- refresh ----------
 function intervalMsFor(inst) {
@@ -320,6 +332,7 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
     log('ok', inst.type, inst.id, `took=${Date.now() - t0}ms`, (data.meters || []).map(m => `${m.label}=${m.pct == null ? (m.detail || '-') : Math.round(m.pct)}`).join(' | '));
     checkAlerts(inst, data);
     checkBillingAlert(inst, data);
+    recordHistory(inst, data);
     saveStateCacheSoon();
   } catch (e) {
     if (e.status === 429 || /Rate Limit|429/i.test(e.message || '')) backoffUntil.set(inst.id, Date.now() + 3 * 60 * 1000);
@@ -376,6 +389,7 @@ function publicConfig() {
   };
 }
 const invoke = {
+  forecast: () => forecast.estimateAll(loadHistory(), config, state, Date.now()),
   init: () => ({ catalog: providers.catalog(), config: publicConfig(), state, icons: iconMap(), version: VERSION }),
   'pick-icon': async (id) => {
     const f = await hostReq('pick-file', { title: tr('เลือกรูปโลโก้'), filter: tr('รูปภาพ') + '|' + Object.keys(MIME).map(e => '*.' + e).join(';') });
@@ -426,7 +440,7 @@ const invoke = {
     saveConfig(config);
     const s = { ...loadSecrets() }; delete s[id]; saveSecrets(s);
     if (loadIcons()['user:' + id]) { delete icons['user:' + id]; saveIcons(); }
-    delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); push();
+    delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); forecast.forget(loadHistory(), id); push();
     sendAll('config', publicConfig());
     return publicConfig();
   },
@@ -447,6 +461,7 @@ const invoke = {
     if (prefs.pinned !== undefined) config.pinned = !!prefs.pinned;
     if (prefs.autoStart !== undefined) { HELLO.autoStart = !!prefs.autoStart; hostOp('autostart', { on: HELLO.autoStart }); }
     if (prefs.showBar !== undefined) config.showBar = !!prefs.showBar;
+    if (prefs.showPet !== undefined) config.showPet = !!prefs.showPet;
     if (prefs.lang !== undefined) { config.lang = ['auto', 'th', 'en', 'zh'].includes(prefs.lang) ? prefs.lang : 'auto'; lastTray = ''; updateTray(); }
     if (prefs.resetBar) delete config.barLeft;
     saveConfig(config); schedule(); pushCfg();
@@ -473,6 +488,8 @@ const menu = {
   'showbar': v => { config.showBar = !!v; saveConfig(config); pushCfg(); sendAll('config', publicConfig()); },
   'resetbar': () => { delete config.barLeft; saveConfig(config); pushCfg(); hostOp('bar', { reset: true }); },
   'autostart': v => { HELLO.autoStart = !!v; sendAll('config', publicConfig()); },
+  'showpet': v => { config.showPet = !!v; saveConfig(config); pushCfg(); sendAll('config', publicConfig()); },
+  'pet-moved': v => { if (Array.isArray(v)) { config.petX = Math.round(v[0]); config.petY = Math.round(v[1]); saveConfig(config); pushCfg(); } },
   'bar-moved': left => { config.barLeft = Math.max(0, Math.round(left)); saveConfig(config); pushCfg(); },
 };
 

@@ -96,7 +96,7 @@ module.exports = {
         throw e;
       }
     }
-    return parse(data, oauth.subscriptionType);
+    return parse(data, oauth.subscriptionType, oauth.rateLimitTier);
   },
 };
 
@@ -117,7 +117,7 @@ async function fromWebSession(sessionKey) {
   return parse(data, plan.replace(/^claude_/, ''));
 }
 
-function parse(data, planName) {
+function parse(data, planName, tier) {
   const meters = [];
   for (const [key, v] of Object.entries(data || {})) {
     if (!v || typeof v !== 'object' || v.utilization === undefined || v.utilization === null) continue;
@@ -133,5 +133,5 @@ function parse(data, planName) {
   }
   const plan = planName ? String(planName).toUpperCase() : '';
   if (!meters.length) throw new ProviderError('ไม่มีข้อมูลลิมิตในบัญชีนี้');
-  return { plan, meters, note };
+  return { plan, tier: tier || '', meters, note };
 }

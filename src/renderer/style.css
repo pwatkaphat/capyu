@@ -443,3 +443,19 @@ textarea.px-input { resize: vertical; min-height: 74px; }
 .pref .px-input.wide { width: 138px; text-align: left; }
 .btn-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .about { color: var(--muted); font-size: 11.5px; line-height: 1.5; margin: 8px 0 12px; }
+
+/* ---- next-month plan estimate ---- */
+.fc-disc { margin-bottom: 8px; line-height: 1.45; }
+.fc-total { padding: 10px 12px; }
+.fc-total::before { background: var(--accent); }
+.fc-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; color: var(--muted); }
+.fc-row b { color: var(--text); font-weight: 600; }
+.fc-sum { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 6px; color: var(--text); }
+.fc-sum b { color: var(--accent); font-size: 14px; }
+.fc-note { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+.fc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.fc-name { flex: 1; font-weight: 600; min-width: 0; }
+.fc-name span { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.fc-conf { font-style: normal; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
+.fc-line { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.fc-main { color: var(--text); margin-bottom: 2px; }

@@ -21,7 +21,7 @@ fs.copyFileSync(path.join(__dirname, 'host', 'bridge.js'), path.join(out, 'bridg
 fs.copyFileSync(path.join(root, 'package.json'), path.join(out, 'package.json'));
 fs.mkdirSync(path.join(out, 'src'), { recursive: true });
 for (const f of ['providers', 'renderer']) copy(path.join(root, 'src', f), path.join(out, 'src', f));
-for (const f of ['alerts.js', 'native-main.js']) fs.copyFileSync(path.join(root, 'src', f), path.join(out, 'src', f));
+for (const f of ['alerts.js', 'forecast.js', 'native-main.js']) fs.copyFileSync(path.join(root, 'src', f), path.join(out, 'src', f));
 fs.mkdirSync(path.join(out, 'assets'), { recursive: true });
 for (const f of ['tray-chill.png', 'tray-worried.png', 'tray-panic.png', 'icon.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(out, 'assets', f));
 copy(path.join(root, 'assets', 'mascots'), path.join(out, 'assets', 'mascots'));
