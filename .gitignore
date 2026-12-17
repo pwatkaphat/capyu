@@ -3,3 +3,5 @@ dist/
 release/
 capy-log.txt*
 .claude/
+native/app/
+native/obj/

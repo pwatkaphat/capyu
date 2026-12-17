@@ -1,6 +1,6 @@
 # CapyU
 
-> **EN:** A free, 100% local Windows 11 tray + taskbar widget that shows how much of your AI / dev-service quota is used (Claude, ChatGPT/Codex, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase, or any JSON API). No server, no account, no fees — it only makes read-only calls to each provider from your PC, with the credentials your own CLIs already saved. UI is currently Thai.
+> **EN:** A free, 100% local Windows 11 tray + taskbar widget that shows how much of your AI / dev-service quota is used (Claude, ChatGPT/Codex, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase, or any JSON API). No server, no account, no fees — it only makes read-only calls to each provider from your PC, with the credentials your own CLIs already saved. UI languages: **Thai / English / 中文** (auto-detects Windows language; change in ⚙).
 > **Download:** grab `CapyU-Portable-<version>.exe` from [Releases](../../releases/latest) and double-click it (the exe is unsigned, so SmartScreen may warn: *More info → Run anyway*). Verify with the `.sha256` file if you like.
 
 
@@ -14,7 +14,7 @@ popup ธีม Windows 11 (Fluent Dark) บน system tray และแถบ T
 - **เพิ่ม/ซ่อน/เรียงลำดับ/ตั้งชื่อการ์ด** ได้เอง และเพิ่มบริการเดิมซ้ำได้ (เช่น GitHub 2 บัญชี)
 
 ## ใช้งาน
-1. ดับเบิลคลิก `CapyU-Portable-1.8.0.exe (โหลดได้จากหน้า [Releases](../../releases/latest))` (ครั้งแรก Windows SmartScreen อาจเตือนเพราะไฟล์ไม่ได้เซ็น ให้กด *More info → Run anyway*)
+1. ดับเบิลคลิก ``CapyU-<version>.exe` (โหลดได้จากหน้า [Releases](../../releases/latest))` (ครั้งแรก Windows SmartScreen อาจเตือนเพราะไฟล์ไม่ได้เซ็น ให้กด *More info → Run anyway*)
 2. ไอคอนกราฟแท่งจะโผล่ที่ tray มุมขวาล่าง (ถ้าไม่เห็นให้กด `^`) และแถบย่อจะโผล่บน Taskbar คลิกซ้ายเพื่อเปิด/ปิด popup คลิกขวาเพื่อดูเมนู
 3. กด ⚙ เพื่อเพิ่มบริการ, ตั้งค่าแจ้งเตือน, เปิด "เปิดพร้อม Windows", หรือปักหมุด 📌 ให้ popup ค้างอยู่บนจอ (ลากที่หัว popup เพื่อย้าย)
 
@@ -32,8 +32,14 @@ popup ธีม Windows 11 (Fluent Dark) บน system tray และแถบ T
 | **Vercel** | อ่านและต่ออายุ token จาก Vercel CLI (`auth.json` + `currentTeam`) อัตโนมัติ หรือใส่ Access Token จาก vercel.com/account/settings/tokens | ปริมาณการใช้/ค่าใช้จ่ายเดือนนี้ เทียบโควตาที่ตั้งไว้ (แก้ตัวเลขโควตาได้) |
 | **GitHub** | อ่านจาก `gh` CLI อัตโนมัติ (ถ้ามี scope `user` จะดึง billing ตรง ถ้ายังไม่มีจะคำนวณ Actions minutes จาก workflow runs + API Rate Limit ให้ก่อน) หรือใส่ classic PAT | Actions minutes, Copilot premium requests / API Rate Limit |
 | **Supabase** | อ่านจาก Supabase CLI (`Windows Credential Manager` / `~/.supabase/access-token`) อัตโนมัติ หรือใส่ token จาก supabase.com/dashboard/account/tokens | ขนาด DB แต่ละโปรเจกต์, พื้นที่ไฟล์, MAU 30 วัน เทียบโควตา Free (แก้ได้) |
+| **OpenAI API** *(จ่ายตามใช้)* | Admin API Key จาก platform.openai.com/settings/organization/admin-keys (key ปกติใช้ไม่ได้) + งบรายเดือนถ้าอยากดูเป็น % | ยอดใช้จ่ายเดือนนี้ (`/v1/organization/costs`, อ่านอย่างเดียว) |
+| **Anthropic API** *(จ่ายตามใช้)* | Admin API Key (`sk-ant-admin…`) จาก console.anthropic.com + งบรายเดือน (ไม่บังคับ) | ยอดใช้จ่ายเดือนนี้ (`/v1/organizations/cost_report`) — ไม่ใช่โควตา Pro/Max (ใช้การ์ด Claude) |
+| **Kimi (Moonshot)** | API Key + เลือกภูมิภาค `intl`/`cn` + ยอดตั้งต้น (ไม่บังคับ) | เครดิตคงเหลือ |
+| **SiliconFlow** | API Key + ภูมิภาค + ยอดตั้งต้น (ไม่บังคับ) | เครดิตคงเหลือ |
+| **ElevenLabs** | API Key (สิทธิ์ `user_read`) | โควตาตัวอักษรตามแพ็กเกจ + วันรีเซ็ต |
 | **กำหนดเอง** | URL ที่ตอบเป็น JSON + path ของตัวเลข (เช่น `data.usage`, `data.limit`) | ตัวเลขจาก API ใดก็ได้ |
 
+> การ์ดแบบ "จ่ายตามใช้" (OpenAI/Anthropic API) ใช้ endpoint อ่านค่าใช้จ่ายที่ไม่เสียค่าเรียกและไม่ใช้ token — ถ้ายังไม่เคยทดสอบกับ key จริงของคุณ ให้ดูตัวเลขเทียบกับหน้า dashboard ของเจ้าของบริการหนึ่งครั้ง
 > ลิมิตแชทบนเว็บ ChatGPT และแอป Gemini ไม่มี API ให้ดึง จึงแสดงได้เฉพาะลิมิตฝั่ง Codex / Gemini CLI
 > Supabase ไม่มี API เรื่อง usage/billing แอปเลยวัดเองด้วย SQL แบบอ่านอย่างเดียว ส่วน egress ยังต้องดูในหน้า dashboard
 > ปลายทางของ Claude, ChatGPT และ Gemini เป็น API ภายในที่แอปฝั่ง CLI ใช้ ถ้าเจ้าของบริการเปลี่ยน การ์ดนั้นจะขึ้น error แต่การ์ดอื่นยังทำงานปกติ

@@ -3,6 +3,10 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, safeStorag
 const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
+const I18N = require('./renderer/i18n.js');
+// config.lang: 'auto' (Windows UI language) | 'th' | 'en' | 'zh'. Source strings are Thai; I18N translates at the edges.
+const curLang = () => (config && config.lang && config.lang !== 'auto' ? config.lang : (() => { const l = (app.getLocale() || 'en').slice(0, 2); return l === 'th' || l === 'zh' ? l : 'en'; })());
+const tr = s => I18N.translate(s, curLang());
 const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, createAlertTracker, createBillingTracker } = require('./alerts');
 
 // ---------- one-time migration from the old product name (CapyUsage → CapyU) ----------
@@ -257,8 +261,8 @@ function checkAlerts(inst, data) {
           : `CapyU · ${titleOf(inst)} เหลือ ≤ ${hit.tier}%`;
       const body = `${m.label}: เหลือ ${hit.rem}% (ใช้ไป ${hit.used}%)${m.detail ? ` · ${m.detail}` : ''}`;
       const n = new Notification({
-        title,
-        body,
+        title: tr(title),
+        body: tr(body),
         icon: path.join(__dirname, '..', 'assets', 'icon.png'),
         urgency: hit.tier <= 5 ? 'critical' : 'normal',
       });
@@ -291,8 +295,8 @@ function checkBillingAlert(inst, data) {
       : `อีก ${hit.daysLeft} วันครบกำหนดชำระ (${hit.thaiDate})${amtText}`;
   try {
     const n = new Notification({
-      title,
-      body,
+      title: tr(title),
+      body: tr(body),
       icon: path.join(__dirname, '..', 'assets', 'icon.png'),
       urgency: hit.daysLeft <= 1 ? 'critical' : 'normal',
     });
@@ -507,6 +511,7 @@ function publicConfig() {
   return {
     ...config,
     autoStart: getAutoStart(),
+    langResolved: curLang(),
     providers: config.providers.map(p => ({
       ...p,
       // tell the UI which secret fields are filled, never the values
@@ -602,6 +607,7 @@ ipcMain.handle('save-prefs', (_e, prefs) => {
   }
   if (prefs.pinned !== undefined) config.pinned = !!prefs.pinned;
   if (prefs.autoStart !== undefined) setAutoStart(prefs.autoStart);
+  if (prefs.lang !== undefined) config.lang = ['auto', 'th', 'en', 'zh'].includes(prefs.lang) ? prefs.lang : 'auto';
   if (prefs.showBar !== undefined) { config.showBar = !!prefs.showBar; config.showBar ? createBar() : destroyBar(); }
   if (prefs.resetBar) { delete config.barLeft; placeBar(); }
   saveConfig(config); schedule();
@@ -617,8 +623,8 @@ ipcMain.on('test-notify', () => {
   if (bDays.length) parts.push(`ก่อนวันชำระ ${bDays.join(', ')} วัน`);
   try {
     const n = new Notification({
-      title: 'CapyU · ทดสอบการแจ้งเตือน',
-      body: parts.length ? `แจ้งเตือนเมื่อ: ${parts.join(' | ')}` : 'ตอนนี้ปิดการแจ้งเตือนไว้ทั้งหมด',
+      title: tr('CapyU · ทดสอบการแจ้งเตือน'),
+      body: tr(parts.length ? `แจ้งเตือนเมื่อ: ${parts.join(' | ')}` : 'ตอนนี้ปิดการแจ้งเตือนไว้ทั้งหมด'),
       icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     });
     n.on('click', () => toggle(true));

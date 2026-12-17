@@ -46,8 +46,9 @@ document.getElementById('bar').addEventListener('contextmenu', e => { e.preventD
 (async () => {
   const init = await capy.init();
   catalog = init.catalog; config = init.config; state = init.state || {}; icons = init.icons || {};
+  window.I18N_DOM.setLang(config.langResolved);
   render();
   capy.onState(s => { state = s; render(); });
   capy.onIcons(m => { icons = m; render(); });
-  capy.onConfig(c => { config = c; render(); });
+  capy.onConfig(c => { config = c; window.I18N_DOM.setLang(config.langResolved); render(); });
 })();

@@ -237,6 +237,7 @@ function renderSettings() {
     <div class="pref"><span>รีเฟรช Dev/Billing (Vercel/GitHub/Supabase) ทุก (นาที)</span><input class="px-input" id="pref-refresh-slow" type="number" min="1" value="${esc(config.refreshSlowMinutes ?? 10)}"></div>
     <div class="pref"><span>เตือนเมื่อเหลือ (%)</span><input class="px-input wide" id="pref-notify" type="text" value="${esc(Array.isArray(config.notifyRemain) ? config.notifyRemain.join(', ') : '30, 20, 10, 5, 3, 1')}" placeholder="เว้นว่าง = ปิด"></div>
     <div class="pref"><span>เตือนก่อนวันชำระ (วัน)</span><input class="px-input wide" id="pref-billdays" type="text" value="${esc(Array.isArray(config.notifyBillingDays) ? config.notifyBillingDays.join(', ') : '5, 3, 1')}" placeholder="เว้นว่าง = ปิด"></div>
+    <div class="pref"><span>ภาษา · Language · 语言</span><select class="px-input" id="pref-lang">${[['auto', 'Auto'], ['th', 'ไทย'], ['en', 'English'], ['zh', '中文']].map(([v, n]) => `<option value="${v}"${(config.lang || 'auto') === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="pref"><span>เปิดพร้อม Windows</span><input type="checkbox" class="px-check" id="pref-auto" ${config.autoStart ? 'checked' : ''}></div>
     <div class="pref"><span>ปักหมุด (ไม่ซ่อนเมื่อคลิกที่อื่น · ลากหัวเพื่อย้าย)</span><input type="checkbox" class="px-check" id="pref-pin" ${config.pinned ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงแถบบน Taskbar (ลาก ⋮ เลื่อน · คลิกขวาเปิดเมนู)</span><input type="checkbox" class="px-check" id="pref-bar" ${config.showBar !== false ? 'checked' : ''}></div>
@@ -383,6 +384,7 @@ document.addEventListener('click', async e => {
   if (b.id === 'pref-log') return capy.openLog();
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'pref-lang') { config = await capy.savePrefs({ lang: e.target.value }); window.I18N_DOM.setLang(config.langResolved); return; }
   if (e.target.id === 'pref-refresh-fast') config = await capy.savePrefs({ refreshFastMinutes: Number(e.target.value) });
   if (e.target.id === 'pref-refresh-slow') config = await capy.savePrefs({ refreshSlowMinutes: Number(e.target.value) });
   if (e.target.id === 'pref-notify') {
@@ -416,6 +418,7 @@ function alertBox(msg, ok = false) {
 (async () => {
   const init = await capy.init();
   catalog = init.catalog; config = init.config; state = init.state || {}; icons = init.icons || {}; version = init.version || '';
+  window.I18N_DOM.setLang(config.langResolved);
   render();
   capy.onState(s => { state = s; if (view === 'main') render(); else { bubble(); renderLead(); } });
   capy.onIcons(m => {
@@ -426,6 +429,6 @@ function alertBox(msg, ok = false) {
       renderLead();
     } else render();
   });
-  capy.onConfig(c => { config = c; if (view === 'main') render(); });
+  capy.onConfig(c => { config = c; window.I18N_DOM.setLang(config.langResolved); if (view === 'main') render(); });
   setInterval(() => { if (view === 'main') renderMain(); $('#foot-left').textContent = ago(Math.max(0, ...Object.values(state).map(s => s.updatedAt || 0))) || '–'; }, 30000);
 })();

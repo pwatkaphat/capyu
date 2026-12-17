@@ -1,6 +1,6 @@
 {
   "name": "capy-u",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Windows 11 Fluent tray popup showing AI & dev-service usage (Claude, ChatGPT, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase)",
   "main": "src/main.js",
   "scripts": {
@@ -33,8 +33,7 @@
       "assets/**/*",
       "package.json",
       "!**/*.map",
-      "!src/native-main.js",
-      "!src/i18n.js"
+      "!src/native-main.js"
     ],
     "win": {
       "icon": "assets/icon.ico",
