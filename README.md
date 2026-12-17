@@ -1,0 +1,50 @@
+# CapyU
+
+> **EN:** A free, 100% local Windows 11 tray + taskbar widget that shows how much of your AI / dev-service quota is used (Claude, ChatGPT/Codex, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase, or any JSON API). No server, no account, no fees — it only makes read-only calls to each provider from your PC, with the credentials your own CLIs already saved. UI is currently Thai.
+> **Download:** grab `CapyU-Portable-<version>.exe` from [Releases](../../releases/latest) and double-click it (the exe is unsigned, so SmartScreen may warn: *More info → Run anyway*). Verify with the `.sha256` file if you like.
+
+
+popup ธีม Windows 11 (Fluent Dark) บน system tray และแถบ Taskbar ของ Windows แสดงว่าใช้ AI และบริการ dev แต่ละตัวไปเท่าไรแล้ว
+
+- **ฟรี 100%**: ไม่มี server ไม่ต้องสมัครอะไร แอปเรียก API ของแต่ละเจ้าตรงจากเครื่องคุณ
+- **token ปลอดภัย**: เข้ารหัสด้วย Windows DPAPI (`%APPDATA%\CapyU\secrets.bin`) ถอดได้เฉพาะ user Windows ของคุณ
+- **แถบบน Taskbar**: ดู % ของทุกบริการแบบย่อ ๆ บน Taskbar ตลอดเวลา (ลากโลโก้ CapyGrid เพื่อเลื่อนซ้าย-ขวา, คลิกซ้ายเปิด popup, คลิกขวาเปิดเมนู)
+- **แจ้งเตือนอัตโนมัติหลายระดับ**: เตือนผ่าน Windows Notification เมื่อโควตาบริการใดเหลือ **30%, 20%, 10%, 5%, 3%, 1%** และ **เตือนก่อนวันชำระเงิน 5 วัน, 3 วัน, 1 วัน** (ปรับวัน/ระดับหรือปิดได้ที่ ⚙ · ตั้งวันชำระของแต่ละการ์ดที่ปุ่ม `✎` · Vercel ดึงรอบตัดบิลให้อัตโนมัติ)
+- **โลโก้**: ดึงไอคอนจากเว็บของแต่ละเจ้าครั้งแรกแล้วเก็บไว้ในเครื่อง หรือกด `✎` บนการ์ด → "เลือกรูปโลโก้" เพื่อใช้รูปของคุณเอง
+- **เพิ่ม/ซ่อน/เรียงลำดับ/ตั้งชื่อการ์ด** ได้เอง และเพิ่มบริการเดิมซ้ำได้ (เช่น GitHub 2 บัญชี)
+
+## ใช้งาน
+1. ดับเบิลคลิก `CapyU-Portable-1.8.0.exe (โหลดได้จากหน้า [Releases](../../releases/latest))` (ครั้งแรก Windows SmartScreen อาจเตือนเพราะไฟล์ไม่ได้เซ็น ให้กด *More info → Run anyway*)
+2. ไอคอนกราฟแท่งจะโผล่ที่ tray มุมขวาล่าง (ถ้าไม่เห็นให้กด `^`) และแถบย่อจะโผล่บน Taskbar คลิกซ้ายเพื่อเปิด/ปิด popup คลิกขวาเพื่อดูเมนู
+3. กด ⚙ เพื่อเพิ่มบริการ, ตั้งค่าแจ้งเตือน, เปิด "เปิดพร้อม Windows", หรือปักหมุด 📌 ให้ popup ค้างอยู่บนจอ (ลากที่หัว popup เพื่อย้าย)
+
+สีของไอคอน tray และแถบสถานะ: เขียว `< 60%`, เหลือง `60–89%`, แดง `≥ 90%` (ดูจากตัวที่ใช้ไปมากที่สุด)
+
+## ตั้งค่าแต่ละบริการ
+
+| บริการ | ต้องทำอะไร | สิ่งที่แสดง |
+|---|---|---|
+| **Claude** | วิธี A: ติดตั้ง Claude Code แล้วพิมพ์ `claude` ล็อกอินหนึ่งครั้ง (แอปอ่าน `~/.claude/.credentials.json` เอง) · วิธี B: กด `✎` Claude → ใส่ `sessionKey` จาก cookie ของ claude.ai | รอบ 5 ชม., รายสัปดาห์, Opus/Sonnet, Extra usage |
+| **ChatGPT / Codex** | ติดตั้ง Codex CLI แล้วรัน `codex login` (อ่าน `~/.codex/auth.json`) | ลิมิต Codex รอบ 5 ชม. + รายสัปดาห์ + Code Review (ถ้ามี) |
+| **Gemini** | อ่านโควต้าจาก `/usage` ของ Antigravity CLI (`agy`) ทุกครั้งที่รีเฟรช เลือกโหมด `api` ใน `✎` เพื่อดู Gemini Code Assist หรือ Gemini API | ใช้ไปและเหลือเท่าไรสำหรับกลุ่มโมเดล Gemini ในรอบ 5 ชม. และรอบสัปดาห์ พร้อมเวลารีเซ็ต |
+| **OpenRouter** | API Key จาก openrouter.ai/settings/keys | ลิมิตคีย์ / เครดิตบัญชี, ยอดใช้รายวัน/รายเดือน, ยอดคงเหลือ |
+| **DeepSeek** | API Key จาก platform.deepseek.com/api_keys (+ ยอดตั้งต้นถ้าอยากดูเป็น %) | ยอดเครดิตคงเหลือ (เติมเอง / โบนัส) |
+| **Vercel** | อ่านและต่ออายุ token จาก Vercel CLI (`auth.json` + `currentTeam`) อัตโนมัติ หรือใส่ Access Token จาก vercel.com/account/settings/tokens | ปริมาณการใช้/ค่าใช้จ่ายเดือนนี้ เทียบโควตาที่ตั้งไว้ (แก้ตัวเลขโควตาได้) |
+| **GitHub** | อ่านจาก `gh` CLI อัตโนมัติ (ถ้ามี scope `user` จะดึง billing ตรง ถ้ายังไม่มีจะคำนวณ Actions minutes จาก workflow runs + API Rate Limit ให้ก่อน) หรือใส่ classic PAT | Actions minutes, Copilot premium requests / API Rate Limit |
+| **Supabase** | อ่านจาก Supabase CLI (`Windows Credential Manager` / `~/.supabase/access-token`) อัตโนมัติ หรือใส่ token จาก supabase.com/dashboard/account/tokens | ขนาด DB แต่ละโปรเจกต์, พื้นที่ไฟล์, MAU 30 วัน เทียบโควตา Free (แก้ได้) |
+| **กำหนดเอง** | URL ที่ตอบเป็น JSON + path ของตัวเลข (เช่น `data.usage`, `data.limit`) | ตัวเลขจาก API ใดก็ได้ |
+
+> ลิมิตแชทบนเว็บ ChatGPT และแอป Gemini ไม่มี API ให้ดึง จึงแสดงได้เฉพาะลิมิตฝั่ง Codex / Gemini CLI
+> Supabase ไม่มี API เรื่อง usage/billing แอปเลยวัดเองด้วย SQL แบบอ่านอย่างเดียว ส่วน egress ยังต้องดูในหน้า dashboard
+> ปลายทางของ Claude, ChatGPT และ Gemini เป็น API ภายในที่แอปฝั่ง CLI ใช้ ถ้าเจ้าของบริการเปลี่ยน การ์ดนั้นจะขึ้น error แต่การ์ดอื่นยังทำงานปกติ
+
+## พัฒนาต่อ
+```bash
+npm install
+npm start              # รันแบบ dev
+npm test               # ทดสอบตัวดึงข้อมูลด้วยข้อมูลจำลอง
+npx electron-builder --win portable --x64   # build บน Windows (หรือ nsis เพื่อได้ installer)
+```
+- เพิ่มบริการใหม่: สร้างไฟล์ใน `src/providers/` ที่ export `{ type, name, color, glyph, iconUrls, fields, fetch(settings, secrets) }` แล้วเพิ่มใน `src/providers/index.js`
+- `fetch` คืนค่า `{ plan, meters: [{ label, pct (0-100|null), detail, resetsAt }], note }`
+- หน้าตาอยู่ที่ `src/renderer/` (HTML/CSS/JS ล้วน)

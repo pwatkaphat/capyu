@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+  <title>CapyU</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="provider-icons.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top drag">
+      <div class="mascot-wrap"><div class="lead" id="lead"></div></div>
+      <div class="title-box">
+        <div class="title">CapyU</div>
+        <div class="bubble" id="bubble">กำลังโหลด…</div>
+      </div>
+      <div class="tools no-drag">
+        <button class="px-btn" id="btn-refresh" title="รีเฟรช">⟳</button>
+        <button class="px-btn" id="btn-settings" title="ตั้งค่า">⚙</button>
+        <button class="px-btn" id="btn-pin" title="ปักหมุดไว้บนจอ">📌</button>
+        <button class="px-btn" id="btn-close" title="ซ่อน">✕</button>
+      </div>
+    </header>
+
+    <main id="view-main" class="view"></main>
+    <main id="view-settings" class="view hidden"></main>
+
+    <footer class="foot">
+      <span id="foot-left">–</span>
+      <span class="hint">คลิกขวาที่ไอคอนเพื่อออก</span>
+    </footer>
+  </div>
+  <script src="provider-icons.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

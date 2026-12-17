@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="ds-body" x1="12" y1="18" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6b87ff"/>
+      <stop offset="100%" stop-color="#3c58e6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#111a38"/>
+  <path d="M27 19 C26.5 13.5 22.5 11.5 20.5 13.5" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M29 19 C29.5 12.5 34 10.5 36 12.8" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M47 36 C51 32 54 27 56.5 24.5 C57.5 28 56 32.5 52.5 35.5 C56.5 35.5 58.5 37.5 57.5 40.5 C54.5 41.5 50.5 40.5 47 38.5 Z" fill="#3c58e6"/>
+  <path d="M9 36 C9 24.5 17.5 19 29 19 C38.5 19 44.5 24 46.5 32.5 C47.8 38 51.5 37 52.5 37 C51.5 44.5 45.5 49 36.5 49 L22 49 C13.5 49 9 43.5 9 36 Z" fill="url(#ds-body)"/>
+  <path d="M11 41.5 C15.5 40 23.5 40 31 43 C34.5 44.5 38 46.5 40 48.2 C38.8 48.7 37.5 49 36 49 L22 49 C15.5 49 12 45.8 11 41.5 Z" fill="#dbeafe"/>
+  <path d="M28 43.5 C31.5 43 35.5 45 36.5 48.5 C33 49 29.5 47.5 28 43.5 Z" fill="#2d44c2"/>
+  <circle cx="20.5" cy="32.5" r="3.1" fill="#0f172a"/>
+  <circle cx="19.5" cy="31.4" r="1.1" fill="#ffffff"/>
+  <path d="M12.5 39.2 Q17 41.8 22.5 39.5" fill="none" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,231 @@
+// Offline test: fake HTTP responses shaped like each real API, check the parsed meters and edge cases.
+process.env.CAPY_NO_CLI_AUTO = '1';
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'capy-'));
+const providers = require('../src/providers');
+const P = providers.byType;
+const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, resolveNextBillingDate, createAlertTracker, createBillingTracker } = require('../src/alerts');
+
+let routes = [];
+global.fetch = async (url, opts = {}) => {
+  const r = routes.find(rt => (typeof rt.match === 'function' ? rt.match(url, opts) : url.includes(rt.match)));
+  if (!r) return { ok: false, status: 404, text: async () => '{"message":"no route ' + url + '"}' };
+  const body = typeof r.body === 'function' ? r.body(url, opts) : r.body;
+  return { ok: (r.status || 200) < 400, status: r.status || 200, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) };
+};
+
+const now = Date.now();
+fs.writeFileSync(path.join(tmp, 'claude.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'x', expiresAt: now + 1e6, subscriptionType: 'max' } }));
+fs.writeFileSync(path.join(tmp, 'claude-401.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'bad', expiresAt: now + 1e6, subscriptionType: 'pro' } }));
+fs.writeFileSync(path.join(tmp, 'codex.json'), JSON.stringify({ tokens: { access_token: 'x', account_id: 'acc' } }));
+fs.writeFileSync(path.join(tmp, 'gemini.json'), JSON.stringify({ access_token: 'x', expiry_date: now + 1e6, refresh_token: 'r' }));
+fs.writeFileSync(path.join(tmp, 'gemini-inelig.json'), JSON.stringify({ access_token: 'y', expiry_date: now + 1e6, refresh_token: 'r2' }));
+const mockBrain = path.join(tmp, 'brain');
+const mockLogDir = path.join(mockBrain, 'conv-1', '.system_generated', 'logs');
+fs.mkdirSync(mockLogDir, { recursive: true });
+fs.writeFileSync(path.join(mockLogDir, 'transcript.jsonl'), [
+  JSON.stringify({ type: 'USER_INPUT', created_at: new Date(now - 3600e3).toISOString() }),
+  JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: new Date(now - 2 * 3600e3).toISOString(), input_tokens: 100000, output_tokens: 5000, cache_read_tokens: 400000 }),
+  JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: new Date(now - 10 * 3600e3).toISOString(), input_tokens: 50000, output_tokens: 2000, cache_read_tokens: 200000 }),
+  JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: new Date(now - 3 * 86400e3).toISOString(), input_tokens: 20000, output_tokens: 1000, cache_read_tokens: 0 }),
+].join('\n'));
+
+const vercelPeriodStart = now - 10 * 86400e3;
+const vercelPeriodEnd = now + 20 * 86400e3;
+routes = [
+  { match: (u, o) => u.includes('api.anthropic.com/api/oauth/usage') && o.headers.Authorization === 'Bearer bad', status: 401, body: { error: { message: 'expired' } } },
+  { match: 'api.anthropic.com/api/oauth/usage', body: { five_hour: { utilization: 76, resets_at: new Date(now + 7e6).toISOString() }, seven_day: { utilization: 41, resets_at: new Date(now + 2e8).toISOString() }, seven_day_opus: { utilization: 18, resets_at: null }, seven_day_oauth_apps: null, extra_usage: { is_enabled: true, used_credits: 250, monthly_limit: 5000 } } },
+  { match: 'claude.ai/api/organizations/org-1/usage', body: { five_hour: { utilization: 55, resets_at: new Date(now + 3e6).toISOString() } } },
+  { match: 'claude.ai/api/organizations', body: [{ uuid: 'org-1', capabilities: ['chat', 'claude_pro'] }] },
+  { match: 'chatgpt.com/backend-api/wham/usage', body: (u, o) => { if (o.headers['ChatGPT-Account-Id'] !== 'acc') throw new Error('no acct'); return { plan_type: 'plus', rate_limit: { allowed: true, limit_reached: false, primary_window: { used_percent: 12, limit_window_seconds: 18000, reset_after_seconds: 3600, reset_at: Math.floor(now / 1000) + 3600 }, secondary_window: { used_percent: 63, limit_window_seconds: 604800, reset_after_seconds: 400000, reset_at: Math.floor(now / 1000) + 400000 } }, code_review_rate_limit: { primary_window: { used_percent: 25, limit_window_seconds: 604800 } }, credits: { has_credits: false } }; } },
+  { match: (u, o) => u.includes('v1internal:loadCodeAssist') && o.headers.Authorization === 'Bearer y', body: { allowedTiers: [{ id: 'standard-tier', userDefinedCloudaicompanionProject: true }], ineligibleTiers: [{ reasonCode: 'UNSUPPORTED_CLIENT', reasonMessage: 'migrate to antigravity' }] } },
+  { match: 'v1internal:loadCodeAssist', body: { cloudaicompanionProject: 'proj-123', currentTier: { id: 'standard-tier', name: 'Gemini Code Assist Standard' }, paidTier: { id: 'standard-tier', name: 'Gemini Code Assist Standard', availableCredits: [{ creditAmount: 500 }] } } },
+  { match: 'v1internal:retrieveUserQuota', body: (u, o) => { if (JSON.parse(o.body).project !== 'proj-123') throw new Error('project'); return { buckets: [{ modelId: 'gemini-2.5-pro', tokenType: 'REQUESTS', remainingFraction: 0.7, resetTime: new Date(now + 3e7).toISOString() }, { modelId: 'gemini-2.5-flash', tokenType: 'REQUESTS', remainingFraction: 0.96, resetTime: new Date(now + 3e7).toISOString() }] }; } },
+  { match: (u, o) => u.includes('openrouter.ai/api/v1/key') && o.headers.Authorization === 'Bearer or-nolim', body: { data: { usage: 1.5, usage_daily: 0.25, usage_monthly: 1.5, limit: null, is_free_tier: false } } },
+  { match: 'openrouter.ai/api/v1/key', body: { data: { usage: 3.5, usage_daily: 0.4, usage_monthly: 3.5, limit: 10, limit_remaining: 6.5, limit_reset: 'monthly', is_free_tier: false } } },
+  { match: 'openrouter.ai/api/v1/credits', body: { data: { total_credits: 20, total_usage: 5 } } },
+  { match: 'api.deepseek.com/user/balance', body: { is_available: true, balance_infos: [{ currency: 'USD', total_balance: '4.20', granted_balance: '1.00', topped_up_balance: '3.20' }] } },
+  { match: 'api.vercel.com/v2/teams/team_1', body: { billing: { plan: 'pro', period: { end: Date.UTC(2026, 11, 17) }, invoiceItems: { pro: { price: 2000, quantity: 1 } } } } },
+  { match: 'api.vercel.com/v2/teams/team_period', body: { billing: { plan: 'pro', period: { start: vercelPeriodStart, end: vercelPeriodEnd }, invoiceItems: { pro: { price: 2000, quantity: 1 } } } } },
+  { match: 'api.vercel.com/v2/teams/team_empty', body: { billing: { plan: 'pro', period: { start: now - 3600e3, end: Date.UTC(2026, 11, 20) }, invoiceItems: { pro: { price: 2000, quantity: 1 } } } } },
+  { match: u => u.includes('api.vercel.com/v1/billing/charges') && u.includes('teamId=team_period'), body: u => {
+    const q = new URL(u).searchParams;
+    assert.strictEqual(q.get('from'), new Date(vercelPeriodStart).toISOString());
+    assert.ok(Date.parse(q.get('to')) - Date.parse(q.get('from')) >= 86400e3);
+    return JSON.stringify({ ServiceName: 'Fast Data Transfer', ConsumedQuantity: 5, ConsumedUnit: 'GB', BilledCost: 0 });
+  } },
+  { match: u => u.includes('api.vercel.com/v1/billing/charges') && u.includes('teamId=team_empty'), status: 404, body: { error: { code: 'costs_not_found', message: 'Costs not found' } } },
+  { match: u => u.includes('api.vercel.com/v1/billing/charges') && !u.includes('teamId='), status: 400, body: { error: { message: 'Missing teamId' } } },
+  { match: 'api.vercel.com/v1/billing/charges', body: u => {
+    const q = new URL(u).searchParams;
+    assert.ok(Date.parse(q.get('to')) - Date.parse(q.get('from')) >= 86400e3);
+    return [
+      { ServiceName: 'Fast Data Transfer', ConsumedQuantity: 12.4, ConsumedUnit: 'GB', BilledCost: 0 },
+      { ServiceName: 'Fast Data Transfer', ConsumedQuantity: 10, ConsumedUnit: 'GB', BilledCost: 0 },
+      { ServiceName: 'Edge Requests', ConsumedQuantity: 91200, ConsumedUnit: 'requests', BilledCost: 0 },
+      { ServiceName: 'Build Minutes', ConsumedQuantity: 30, ConsumedUnit: 'minutes', BilledCost: 0.5 },
+    ].map(x => JSON.stringify(x)).join('\n');
+  } },
+  { match: 'api.github.com/users/kong/settings/billing/usage', body: { usageItems: [
+    { date: '2026-11-02', product: 'actions', sku: 'actions_linux', quantity: 300, unitType: 'Minutes', netAmount: 0 },
+    { date: '2026-11-03', product: 'actions', sku: 'actions_linux', quantity: 12, unitType: 'Minutes', netAmount: 0 },
+    { date: '2026-11-03', product: 'copilot', sku: 'copilot_premium_request', quantity: 45, unitType: 'Requests', netAmount: 0 },
+  ] } },
+  { match: 'api.supabase.com/v1/projects/abc/database/query', body: (u, o) => { const q = JSON.parse(o.body).query; return q.includes('pg_database_size') ? [{ db: 120 * 1024 * 1024 }] : q.includes('storage') ? [{ st: 300 * 1024 * 1024 }] : [{ mau: 42 }]; } },
+  { match: 'api.supabase.com/v1/projects/zzz/database/query', status: 400, body: { message: 'nope' } },
+  { match: 'api.supabase.com/v1/projects', body: [{ ref: 'abc', name: 'capym', status: 'ACTIVE_HEALTHY' }, { ref: 'old', name: 'old', status: 'INACTIVE' }] },
+  { match: 'example.test/null-usage', body: { data: { usage: null, limit: 10 } } },
+  { match: 'example.test/usage', body: { data: { usage: 3.5, limit: 10, reset: '2026-12-01T00:00:00Z' } } },
+  { match: 'cloudresourcemanager.googleapis.com/v1/projects', body: { projects: [{ projectId: 'gen-lang-client-1', name: 'Default Gemini Project', lifecycleState: 'ACTIVE' }] } },
+  { match: 'serviceusage.googleapis.com/v1beta1/projects/gen-lang-client-1', body: { metrics: [{ metric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests', consumerQuotaLimits: [{ unit: '1/d/{project}/{model}', quotaBuckets: [{ effectiveLimit: '1500' }] }] }] } },
+  { match: 'monitoring.googleapis.com/v3/projects/gen-lang-client-1/timeSeries', body: { timeSeries: [
+    { metric: { labels: { response_code: '200', response_code_class: '2xx' } }, resource: { labels: { method: 'google.ai.generativelanguage.v1beta.GenerativeService.GenerateContent' } }, points: [{ interval: { endTime: new Date().toISOString() }, value: { int64Value: '120' } }] },
+    { metric: { labels: { response_code: '429', response_code_class: '4xx' } }, resource: { labels: { method: 'google.ai.generativelanguage.v1beta.GenerativeService.GenerateContent' } }, points: [{ interval: { endTime: new Date().toISOString() }, value: { int64Value: '30' } }] },
+    { metric: { labels: { response_code: '200', response_code_class: '2xx' } }, resource: { labels: { method: 'google.ai.generativelanguage.v1main.GenerativeService.BidiGenerateContent' } }, points: [{ interval: { endTime: new Date(Date.now() - 10 * 86400e3).toISOString() }, value: { int64Value: '50' } }] },
+  ] } },
+];
+
+(async () => {
+  const okCases = [
+    ['claude', { credPath: path.join(tmp, 'claude.json') }, {}, r => { assert.strictEqual(r.plan, 'MAX'); assert.strictEqual(r.meters[0].pct, 76); }],
+    ['claude-fallback', 'claude', { credPath: path.join(tmp, 'claude-401.json') }, { sessionKey: 'sid-123' }, r => { assert.strictEqual(r.plan, 'PRO'); assert.strictEqual(r.meters[0].pct, 55); }],
+    ['chatgpt', { authPath: path.join(tmp, 'codex.json') }, {}, r => { assert.strictEqual(r.plan, 'PLUS'); assert.strictEqual(r.meters.length, 3); }],
+    ['gemini', { credPath: path.join(tmp, 'gemini.json') }, {}, r => { assert.strictEqual(r.plan, 'STANDARD'); assert.strictEqual(Math.round(r.meters[0].pct), 30); assert.ok(r.note.includes('500')); }],
+    ['gemini-gcp-api-fallback', 'gemini', { credPath: path.join(tmp, 'gemini-inelig.json') }, {}, r => { assert.strictEqual(r.plan, 'API'); assert.strictEqual(Math.round(r.meters[0].pct), 10); assert.ok(r.meters[0].detail.includes('429: 30')); assert.strictEqual(r.meters.length, 3); assert.ok(r.meters[2].detail.includes('200 req')); assert.ok(r.note.includes('Gen 150 / Live 50')); }],
+    ['gemini-agy-local-stats', 'gemini', { credPath: path.join(tmp, 'gemini-inelig.json'), brainDir: mockBrain, cliLimit5h: 10, cliLimit24h: 20 }, {}, r => {
+      assert.strictEqual(r.plan, 'AGY CLI');
+      assert.deepStrictEqual(r.meters.slice(0, 3).map(m => m.pct), [null, null, null]);
+      assert.deepStrictEqual(r.meters.slice(0, 3).map(m => m.detail.split(' · ')[0]), ['1 รอบ', '2 รอบ', '3 รอบ']);
+      assert.strictEqual(r.meters.length, 4);
+    }],
+    ['openrouter-limit', 'openrouter', {}, { token: 'or-lim' }, r => { assert.strictEqual(r.plan, 'PAID'); assert.strictEqual(Math.round(r.meters[0].pct), 35); assert.ok(r.note.includes('$6.50')); }],
+    ['openrouter-credits', 'openrouter', {}, { token: 'or-nolim' }, r => { assert.strictEqual(Math.round(r.meters[0].pct), 25); assert.ok(r.note.includes('$15.00')); }],
+    ['deepseek-balance', 'deepseek', {}, { token: 'ds' }, r => { assert.strictEqual(r.plan, 'USD'); assert.strictEqual(r.meters[0].pct, null); assert.strictEqual(r.meters[0].detail, '$4.20'); }],
+    ['deepseek-budget', 'deepseek', { budget: 10 }, { token: 'ds' }, r => { assert.strictEqual(Math.round(r.meters[0].pct), 58); }],
+    ['vercel', { teamId: 'team_1', limits: 'Fast Data Transfer=100\nEdge Requests=1000000\nBuild Minutes=0' }, { token: 't' }, r => { assert.strictEqual(r.plan, 'PRO'); assert.strictEqual(r.billingDate, '2026-12-17'); assert.strictEqual(r.billingAmount, '$20'); assert.strictEqual(Math.round(r.meters[0].pct), 22); assert.strictEqual(r.meters.find(m => m.label === 'Build Minutes').pct, null); }],
+    ['vercel-billing-period', 'vercel', { teamId: 'team_period', limits: 'Fast Data Transfer=100' }, { token: 't' }, r => { assert.strictEqual(r.plan, 'PRO'); assert.strictEqual(Math.round(r.meters[0].pct), 5); }],
+    ['vercel-costs-not-found', 'vercel', { teamId: 'team_empty' }, { token: 't' }, r => { assert.strictEqual(r.plan, 'PRO'); assert.strictEqual(r.billingDate, '2026-12-20'); assert.strictEqual(r.billingAmount, '$20'); assert.strictEqual(r.meters[0].pct, 0); assert.ok(r.note.includes('$0.00')); }],
+    ['github', { username: 'kong' }, { token: 't' }, r => { assert.strictEqual(Math.round(r.meters[0].pct), 16); assert.strictEqual(Math.round(r.meters[1].pct), 15); }],
+    ['supabase', {}, { token: 't' }, r => { assert.strictEqual(Math.round(r.meters[0].pct), 24); }],
+    ['custom', { title: 'MyAPI', url: 'https://example.test/usage', usedPath: 'data.usage', limitPath: 'data.limit', resetPath: 'data.reset', unit: '$' }, { token: 't' }, r => { assert.strictEqual(Math.round(r.meters[0].pct), 35); }],
+  ];
+
+  const errCases = [
+    ['claude-missing', 'claude', { credPath: path.join(tmp, 'missing.json') }, {}, /ไม่พบ/],
+    ['gemini-numeric-proj', 'gemini', { credPath: path.join(tmp, 'gemini.json'), project: '123456789' }, {}, /ไม่ใช่ตัวเลข/],
+    ['vercel-notoken', 'vercel', {}, {}, /ยังไม่ได้ใส่/],
+    ['vercel-missing-team', 'vercel', {}, { token: 't' }, /ต้องระบุ Team ID/],
+    ['supabase-notoken', 'supabase', {}, {}, /ยังไม่ได้ใส่/],
+    ['github-notoken', 'github', {}, {}, /ยังไม่ได้ใส่/],
+    ['openrouter-notoken', 'openrouter', {}, {}, /ยังไม่ได้ใส่/],
+    ['deepseek-notoken', 'deepseek', {}, {}, /ยังไม่ได้ใส่/],
+    ['custom-null-path', 'custom', { title: 'NullAPI', url: 'https://example.test/null-usage', usedPath: 'data.usage', limitPath: 'data.limit' }, {}, /หา path ไม่เจอ/],
+  ];
+
+  let fail = 0;
+  for (const row of okCases) {
+    const [label, type, settings, secrets, check] = row.length === 4 ? [row[0], row[0], row[1], row[2], row[3]] : row;
+    try {
+      const r = await P[type].fetch(settings, secrets);
+      if (check) check(r);
+      console.log(`✔ ${label}`, JSON.stringify(r.meters.map(m => [m.label, m.pct == null ? null : Math.round(m.pct), m.detail || '', m.resetsAt ? 'reset' : ''])), r.plan || '', r.note || '');
+    } catch (e) {
+      console.error(`✖ FAIL ${label}: ${e.message}`);
+      fail++;
+    }
+  }
+  for (const [label, type, settings, secrets, expectRe] of errCases) {
+    try {
+      await P[type].fetch(settings, secrets);
+      console.error(`✖ FAIL ${label}: expected error ${expectRe}`);
+      fail++;
+    } catch (e) {
+      if (!expectRe.test(e.message)) {
+        console.error(`✖ FAIL ${label}: got "${e.message}", expected ${expectRe}`);
+        fail++;
+      } else {
+        console.log(`✔ ${label} (expected err): ${e.message}`);
+      }
+    }
+  }
+  // Test multi-tier remaining alerts (30%, 20%, 10%, 5%, 3%, 1%)
+  try {
+    assert.deepStrictEqual(parseRemainTiers('30, 20, 10, 5, 3, 1'), [30, 20, 10, 5, 3, 1]);
+    assert.deepStrictEqual(parseRemainTiers(''), []);
+    const trk = createAlertTracker();
+    const c1 = '2026-11-21T10:00:00Z';
+    assert.strictEqual(trk.check('k', 65, c1, DEFAULT_REMAIN_TIERS), null); // 35% rem -> no alert
+    assert.strictEqual(trk.check('k', 70, c1, DEFAULT_REMAIN_TIERS)?.tier, 30); // 30% rem
+    assert.strictEqual(trk.check('k', 75, c1, DEFAULT_REMAIN_TIERS), null); // 25% rem -> already alerted 30%
+    assert.strictEqual(trk.check('k', 80, c1, DEFAULT_REMAIN_TIERS)?.tier, 20); // 20% rem
+    assert.strictEqual(trk.check('k', 90, c1, DEFAULT_REMAIN_TIERS)?.tier, 10); // 10% rem
+    assert.strictEqual(trk.check('k', 95, c1, DEFAULT_REMAIN_TIERS)?.tier, 5); // 5% rem
+    assert.strictEqual(trk.check('k', 97, c1, DEFAULT_REMAIN_TIERS)?.tier, 3); // 3% rem
+    assert.strictEqual(trk.check('k', 99, c1, DEFAULT_REMAIN_TIERS)?.tier, 1); // 1% rem
+    assert.strictEqual(trk.check('k', 100, c1, DEFAULT_REMAIN_TIERS), null); // 0% rem -> no duplicate
+    assert.strictEqual(trk.check('k', 100, '2026-11-21T10:00:42.987Z', DEFAULT_REMAIN_TIERS), null); // jitter in resets_at -> no duplicate!
+    // Jump directly to 4% remaining on new cycle -> fires only 5% (most urgent), skips 30/20/10
+    const c2 = '2026-11-21T15:00:00Z';
+    assert.strictEqual(trk.check('k', 96, c2, DEFAULT_REMAIN_TIERS)?.tier, 5);
+    assert.strictEqual(trk.check('k', 96.5, c2, DEFAULT_REMAIN_TIERS), null);
+    assert.strictEqual(trk.check('k', 97.5, c2, DEFAULT_REMAIN_TIERS)?.tier, 3);
+    console.log('✔ alerts multi-tier (30/20/10/5/3/1% remaining + dedup + cycle reset)');
+  } catch (e) {
+    console.error('✖ FAIL alerts:', e.message);
+    fail++;
+  }
+
+  // Test billing due-date reminders (5, 3, 1 days before due date + recurring monthly + persistence)
+  try {
+    assert.deepStrictEqual(parseBillingDays('5, 3, 1'), [5, 3, 1]);
+    assert.deepStrictEqual(parseBillingDays(''), []);
+    // Month-end clamping (31st in Feb 2026 -> Feb 28)
+    const febInfo = resolveNextBillingDate('31', new Date(2026, 1, 25));
+    assert.strictEqual(febInfo.isoDate, '2026-02-28');
+    assert.strictEqual(febInfo.daysLeft, 3);
+
+    const b1 = createBillingTracker();
+    assert.strictEqual(b1.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 20)), null); // 6d left
+    assert.strictEqual(b1.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 21))?.tier, 5); // 5d left
+    assert.strictEqual(b1.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 21)), null); // no dup same day
+    assert.strictEqual(b1.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 22)), null); // 4d left -> already alerted 5d
+    // Simulate app restart via snapshot
+    const b2 = createBillingTracker(b1.snapshot(new Date(2026, 10, 22)));
+    assert.strictEqual(b2.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 22)), null); // still no dup after restart
+    assert.strictEqual(b2.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 23))?.tier, 3); // 3d left
+    assert.strictEqual(b2.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 25))?.tier, 1); // 1d left
+    assert.strictEqual(b2.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 10, 26)), null); // due today, 1d already sent
+    // Next month cycle (Dec 26) alerts fresh at 5 days before (Dec 21)
+    assert.strictEqual(b2.check('claude-1', '26', DEFAULT_BILLING_DAYS, new Date(2026, 11, 21))?.tier, 5);
+    console.log('✔ billing reminders (5/3/1 days + monthly rollover + restart persistence)');
+  } catch (e) {
+    console.error('✖ FAIL billing reminders:', e.message);
+    fail++;
+  }
+
+  // Test bundled SVG mascot icons for AI providers + GitHub
+  try {
+    const cat = Object.fromEntries(providers.catalog().map(c => [c.type, c]));
+    for (const type of ['claude', 'chatgpt', 'gemini', 'deepseek', 'openrouter', 'github']) {
+      const icon = providers.bundledIcon(P[type]);
+      assert.ok(icon && icon.startsWith('data:image/svg+xml;base64,'), `${type} missing SVG data URL`);
+      assert.strictEqual(cat[type]?.icon, icon, `${type} catalog icon mismatch`);
+      const svg = Buffer.from(icon.split(',')[1], 'base64').toString('utf8');
+      assert.ok(svg.includes('<svg') && svg.includes('</svg>'), `${type} invalid SVG payload`);
+    }
+    for (const type of ['vercel', 'supabase', 'custom']) {
+      assert.strictEqual(providers.bundledIcon(P[type]), null, `${type} should not have bundled mascot`);
+    }
+    console.log('✔ bundled SVG mascots (6 providers + catalog + fallback null)');
+  } catch (e) {
+    console.error('✖ FAIL bundled SVG mascots:', e.message);
+    fail++;
+  }
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(fail ? 1 : 0);
+})();

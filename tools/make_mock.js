@@ -1,0 +1,48 @@
+// Builds tools/preview/mock.js — fake data so the UI can be previewed in a normal browser.
+const c = require('../src/providers').catalog();
+const pkg = require('../package.json');
+const now = Date.now(), h = 3600e3;
+const iso = x => new Date(now + x).toISOString();
+const config = {
+  refreshFastMinutes: 1, refreshSlowMinutes: 10, notifyRemain: [30, 20, 10, 5, 3, 1], notifyBillingDays: [5, 3, 1], pinned: false, autoStart: true, showBar: true,
+  providers: [
+    { id: 'claude-1', type: 'claude', enabled: true, settings: { billingDate: '25', billingAmount: '$100' }, secretsSet: {} },
+    { id: 'chatgpt-1', type: 'chatgpt', enabled: true, settings: {}, secretsSet: {} },
+    { id: 'gemini-1', type: 'gemini', enabled: true, settings: {}, secretsSet: {} },
+    { id: 'openrouter-1', type: 'openrouter', enabled: true, settings: {}, secretsSet: { token: true } },
+    { id: 'deepseek-1', type: 'deepseek', enabled: true, settings: {}, secretsSet: { token: true } },
+    { id: 'vercel-1', type: 'vercel', enabled: true, settings: {}, secretsSet: { token: true } },
+    { id: 'github-1', type: 'github', enabled: true, settings: { username: 'kong' }, secretsSet: { token: true } },
+    { id: 'supabase-1', type: 'supabase', enabled: true, settings: {}, secretsSet: { token: true } },
+  ],
+};
+const state = {
+  'claude-1': { data: { plan: 'MAX', meters: [{ label: 'รอบ 5 ชม.', pct: '__P__', resetsAt: iso(2.2 * h) }, { label: 'สัปดาห์ (ทุกโมเดล)', pct: 41, resetsAt: iso(3.2 * 24 * h) }, { label: 'สัปดาห์ (Opus)', pct: 18, resetsAt: iso(3.2 * 24 * h) }] }, updatedAt: now - 120e3 },
+  'chatgpt-1': { data: { plan: 'PLUS', meters: [{ label: 'รอบ 5 ชม.', pct: 12, resetsAt: iso(4 * h) }, { label: 'รายสัปดาห์', pct: 63, resetsAt: iso(5 * 24 * h) }] }, updatedAt: now },
+  'gemini-1': { data: { plan: 'STANDARD', meters: [{ label: 'Gemini 2.5 pro', pct: 30, resetsAt: iso(9 * h) }, { label: 'Gemini 2.5 flash', pct: 4, resetsAt: iso(9 * h) }] }, updatedAt: now },
+  'openrouter-1': { data: { plan: 'PAID', meters: [{ label: 'ลิมิตคีย์ (รายเดือน)', pct: 35, detail: '$3.50 / $10.00' }, { label: 'ใช้ไปวันนี้', pct: null, detail: '$0.42' }], note: 'คงเหลือ $6.50' }, updatedAt: now },
+  'deepseek-1': { data: { plan: 'USD', meters: [{ label: 'ยอดคงเหลือ', pct: null, detail: '$4.80' }], note: 'เติมเอง $4.80' }, updatedAt: now },
+  'vercel-1': { data: { meters: [{ label: 'Fast Data Transfer', pct: 22, detail: '22.4 / 100 GB' }, { label: 'Edge Requests', pct: 9, detail: '91.2K / 1M requests' }], note: 'ค่าใช้จ่ายเดือนนี้ $0.00' }, updatedAt: now },
+  'github-1': { data: { meters: [{ label: 'Actions minutes', pct: 15, detail: '312 / 2,000 นาที', resetsAt: iso(12 * 24 * h) }] }, updatedAt: now },
+  'supabase-1': { error: 'HTTP 401: Unauthorized', hint: 'ตรวจว่า token เป็นของบัญชีเจ้าของโปรเจกต์', updatedAt: now },
+};
+const js = `const P = Number(new URLSearchParams(location.search).get('p') || 76);
+const VIEW = new URLSearchParams(location.search).get('v');
+window.capy = {
+  init: async () => ({ catalog: ${JSON.stringify(c)}, config: ${JSON.stringify(config)}, state: ${JSON.stringify(state).replace('"__P__"', 'P')}, icons: {}, version: ${JSON.stringify(pkg.version)} }),
+  detectProviders: async () => ({ config: ${JSON.stringify(config)}, added: [] }),
+  refresh: async () => ({}), saveProvider: async () => (${JSON.stringify(config)}), removeProvider: async () => (${JSON.stringify(config)}), moveProvider: async () => (${JSON.stringify(config)}),
+  savePrefs: async () => (${JSON.stringify(config)}), onState: () => {}, onIcons: () => {}, onConfig: () => {},
+  pickIcon: async () => ({}), resetIcon: async () => ({}),
+  barSize: () => {}, barClick: () => {}, barMenu: () => {}, openLog: () => {}, testNotify: () => {},
+  hide: () => {}, quit: () => {}, openUrl: () => {},
+};
+if (VIEW) setTimeout(() => {
+  const click = s => document.querySelector(s)?.click();
+  click('#btn-settings');
+  if (VIEW === 'pick') setTimeout(() => click('[data-add]'), 50);
+  if (VIEW === 'edit') setTimeout(() => { click('[data-add]'); setTimeout(() => click('[data-pick="openrouter"]'), 50); }, 50);
+}, 200);
+`;
+require('fs').writeFileSync(require('path').join(__dirname, 'preview', 'mock.js'), js);
+console.log('mock ok');

@@ -1,0 +1,7 @@
+.quota-available { --quota-outline: var(--ok); }
+.quota-full { --quota-outline: var(--bad); }
+.logo, .glyph, .lead img {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1.5px var(--quota-outline, transparent);
+}
+.logo img, .glyph img { border-radius: inherit; }

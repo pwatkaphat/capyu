@@ -1,0 +1,58 @@
+{
+  "name": "capy-u",
+  "version": "1.8.0",
+  "description": "Windows 11 Fluent tray popup showing AI & dev-service usage (Claude, ChatGPT, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tools/test_providers.js",
+    "sprites": "python3 tools/make_sprites.py assets",
+    "dist": "electron-builder --win portable --x64",
+    "dist:setup": "electron-builder --win nsis --x64"
+  },
+  "author": "RoboCloud",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.3.4",
+    "electron-builder": "^26.18.0",
+    "resedit": "^2.0.3"
+  },
+  "dependencies": {
+    "@fontsource/pixelify-sans": "^5.3.0",
+    "@fontsource/silkscreen": "^5.3.0"
+  },
+  "productName": "CapyU",
+  "build": {
+    "appId": "th.co.robocloud.capyu",
+    "productName": "CapyU",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": "portable",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "CapyU-Portable-${version}.exe"
+    },
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "th"
+    ],
+    "afterPack": "tools/after_pack.js",
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "CapyU-Setup-${version}.exe"
+    }
+  }
+}

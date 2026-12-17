@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="gm-star" x1="10" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4285F4"/>
+      <stop offset="42%" stop-color="#8b6ef3"/>
+      <stop offset="74%" stop-color="#EA4335"/>
+      <stop offset="100%" stop-color="#FBBC05"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#141b2d"/>
+  <path d="M32 6 C35 23.5 40.5 29 58 32 C40.5 35 35 40.5 32 58 C29 40.5 23.5 35 6 32 C23.5 29 29 23.5 32 6 Z" fill="url(#gm-star)"/>
+  <path d="M51 9 C51.9 13.1 52.9 14.1 57 15 C52.9 15.9 51.9 16.9 51 21 C50.1 16.9 49.1 15.9 45 15 C49.1 14.1 50.1 13.1 51 9 Z" fill="#34A853"/>
+  <circle cx="14" cy="49" r="2.4" fill="#FBBC05"/>
+  <ellipse cx="26.5" cy="31" rx="2.7" ry="3.4" fill="#101828"/>
+  <ellipse cx="37.5" cy="31" rx="2.7" ry="3.4" fill="#101828"/>
+  <circle cx="25.6" cy="29.7" r="1.1" fill="#ffffff"/>
+  <circle cx="36.6" cy="29.7" r="1.1" fill="#ffffff"/>
+  <circle cx="22.5" cy="34.5" r="1.8" fill="#ffffff" opacity="0.35"/>
+  <circle cx="41.5" cy="34.5" r="1.8" fill="#ffffff" opacity="0.35"/>
+  <path d="M29 36 Q32 38.8 35 36" fill="none" stroke="#101828" stroke-width="2" stroke-linecap="round"/>
+</svg>
