@@ -240,12 +240,9 @@
   ];
 
   // last resort for composite strings
-  const GLOSSARY = [
-    ['รายสัปดาห์', 'weekly', '每周'], ['สัปดาห์', 'weekly', '每周'], ['วันนี้', 'today', '今天'], ['เดือนนี้', 'this month', '本月'], ['เดือน', 'month', '月'],
-    ['ชม.', 'h', '小时'], ['นาที', 'min', '分钟'], ['น.', 'm', '分'], ['วัน', 'days', '天'], ['รอบ', 'window', '周期'],
-    ['คงเหลือ', 'left', '剩余'], ['เหลือ', 'left', '剩余'], ['ใช้ไป', 'used', '已用'], ['โปรเจกต์', 'projects', '个项目'],
-    ['ไม่ได้', 'failed', '失败'], ['ไม่พบ', 'not found', '未找到'], ['รัน', 'run', '运行'], ['กด', 'press', '点击'], ['ใส่', 'enter', '填写'], ['หรือ', 'or', '或'],
-    ['เว้นว่าง', 'blank', '留空'], ['ตั้งค่า', 'settings', '设置'], ['ค่าใช้จ่าย', 'cost', '费用'],
+  const GLOSSARY = [   // only unit-like tokens: Thai has no word spaces, so anything wordier would garble longer words
+    ['รายสัปดาห์', 'weekly', '每周'], ['สัปดาห์', 'weekly', '每周'], ['เดือนนี้', 'this month', '本月'],
+    ['ชม.', 'h', '小时'], ['นาที', 'min', '分钟'],
   ];
 
   const T = new Map(); for (const [th, en, zh] of EXACT) T.set(th.trim(), { en, zh });
@@ -269,6 +266,8 @@
     const s = str.trim();
     const hit = T.get(s);
     if (hit) return lead + hit[l] + trail;
+    const sym = s.match(/^([✓⚠✔✖🚨💳⏳\s]+)(\S[\s\S]*)$/);          // "⚠ message" status prefixes
+    if (sym && hasThai(sym[2])) return lead + sym[1] + translate(sym[2], lang) + trail;
     if (s.includes('\n')) return lead + s.split('\n').map(p => translate(p, lang)).join('\n') + trail;   // multi-line tooltips
     for (const [re, en, zh] of PATTERNS) {
       const m = re.exec(s);
@@ -284,8 +283,11 @@
     const pct = s.match(/^(.*\S) (\d+%)$/);                   // "label 43%" (taskbar tooltips)
     if (pct && hasThai(pct[1])) return lead + translate(pct[1], lang) + ' ' + pct[2] + trail;
     if (s.includes(' · ')) return lead + s.split(' · ').map(p => translate(p, lang)).join(' · ') + trail;
-    const kv = s.match(/^([^:]+): (.+)$/);                      // "label: detail"
-    if (kv && (hasThai(kv[1]) || hasThai(kv[2]))) return lead + translate(kv[1], lang) + ': ' + translate(kv[2], lang) + trail;
+    const kv = s.match(/^([^:]+): (.+)$/);                      // "label: detail" (rows keyed "label:" in EXACT)
+    if (kv && (hasThai(kv[1]) || hasThai(kv[2]))) {
+      const k = T.get(kv[1] + ':');
+      return lead + (k ? k[l].trim() : translate(kv[1], lang) + ':') + ' ' + translate(kv[2], lang) + trail;
+    }
     return lead + glossary(s, l) + trail;
   }
 

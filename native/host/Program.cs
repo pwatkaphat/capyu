@@ -369,7 +369,8 @@ namespace CapyU
         {
             try
             {
-                if (target.StartsWith("https://") || File.Exists(target)) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+                // only https links and our own log file are ever opened (never an arbitrary local path/executable)
+                if (target.StartsWith("https://") || string.Equals(target, Path.Combine(dataDir, "capy-log.txt"), StringComparison.OrdinalIgnoreCase) && File.Exists(target)) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             }
             catch (Exception ex) { HostLog("open: " + ex.Message); }
         }
