@@ -10,12 +10,29 @@ const { http, home, readJsonFile, clampPct, toIso, fmtNum, ProviderError } = req
 const execFileAsync = promisify(execFile);
 
 // OAuth client of the open-source Gemini CLI (installed-app client; its source documents the value as non-secret).
-// The client secret is deliberately NOT stored in this repository (secret scanners flag it): supply it via the
-// CAPY_GEMINI_CLIENT_SECRET environment variable or the card's optional "clientSecret" setting — copy it from the
-// Gemini CLI source (packages/core/src/code_assist/oauth2.ts). Without it, an expired token is refreshed by simply
-// running `gemini` once (the CLI renews oauth_creds.json itself); Antigravity (`agy`) mode never needs it.
+// The client secret is deliberately NOT stored in this repository (secret scanners flag it). To renew an expired token
+// itself, CapyU reads it at runtime from the user's own installed Gemini CLI (npm global package), or from the
+// CAPY_GEMINI_CLIENT_SECRET env var / the card's optional "clientSecret" setting. If none is found, the user is told to
+// run `gemini` once (the CLI renews oauth_creds.json itself). Antigravity (`agy`) mode never needs any of this.
 const CLIENT_ID = '681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com';
-const clientSecret = settings => (settings && settings.clientSecret) || process.env.CAPY_GEMINI_CLIENT_SECRET || '';
+let discoveredSecret;   // undefined = not looked up yet, '' = not found
+function discoverClientSecret() {
+  if (discoveredSecret !== undefined) return discoveredSecret;
+  discoveredSecret = '';
+  const roots = [process.env.APPDATA && path.join(process.env.APPDATA, 'npm', 'node_modules'), process.env.npm_config_prefix && path.join(process.env.npm_config_prefix, 'node_modules')].filter(Boolean);
+  for (const root of roots) {
+    const dir = path.join(root, '@google', 'gemini-cli', 'bundle');
+    let files; try { files = fs.readdirSync(dir).filter(f => f.endsWith('.js')); } catch { continue; }
+    for (const f of files) {
+      try {
+        const m = /OAUTH_CLIENT_SECRET\s*=\s*["']([^"']{20,})["']/.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
+        if (m) return (discoveredSecret = m[1]);
+      } catch { /* unreadable chunk */ }
+    }
+  }
+  return discoveredSecret;
+}
+const clientSecret = settings => (settings && settings.clientSecret) || process.env.CAPY_GEMINI_CLIENT_SECRET || discoverClientSecret();
 const BASE = 'https://cloudcode-pa.googleapis.com/v1internal';
 
 const caches = new Map(); // key = `${credFile}|${envProject}`

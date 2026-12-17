@@ -498,7 +498,19 @@ namespace CapyU
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         static bool GetAutoStart()
         {
-            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) { object v = k == null ? null : k.GetValue("CapyU"); return v != null; } }
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    object v = k == null ? null : k.GetValue("CapyU");
+                    if (v == null) return false;
+                    // after an update the old app-<version> folder is removed: re-point the entry at the running exe
+                    string cur = "\"" + Application.ExecutablePath + "\"", old = v.ToString().Trim('"');
+                    if (!string.Equals(v.ToString(), cur, StringComparison.OrdinalIgnoreCase) && (!File.Exists(old) || old.IndexOf("\\CapyU\\app-", StringComparison.OrdinalIgnoreCase) >= 0))
+                        k.SetValue("CapyU", cur);
+                    return true;
+                }
+            }
             catch { return false; }
         }
         static void SetAutoStart(bool on)
