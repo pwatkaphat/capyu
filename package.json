@@ -32,7 +32,9 @@
       "src/**/*",
       "assets/**/*",
       "package.json",
-      "!**/*.map"
+      "!**/*.map",
+      "!src/native-main.js",
+      "!src/i18n.js"
     ],
     "win": {
       "icon": "assets/icon.ico",
