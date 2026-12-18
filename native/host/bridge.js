@@ -2,7 +2,7 @@
 // the Electron preload exposed, so the renderer files (app.js / bar.js) run unchanged.
 (function () {
   const pend = new Map(); let seq = 0;
-  const L = { state: [], icons: [], config: [] };
+  const L = { ask: [], state: [], icons: [], config: [] };
   const post = o => window.chrome.webview.postMessage(o);
   window.chrome.webview.addEventListener('message', e => {
     const m = e.data;
@@ -24,6 +24,7 @@
     removeProvider: id => inv('remove-provider', id),
     moveProvider: (id, dir) => inv('move-provider', id, dir),
     savePrefs: prefs => inv('save-prefs', prefs),
+    onAsk: cb => L.ask.push(cb),
     onState: cb => L.state.push(cb),
     onIcons: cb => L.icons.push(cb),
     onConfig: cb => L.config.push(cb),

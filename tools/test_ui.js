@@ -14,8 +14,41 @@ async function smoke() {
   const fit=()=>check($('#view-settings').scrollWidth <= $('#view-settings').clientWidth,'horizontal overflow');
   await tick();
   check($('.dash-switch') && $('.dash-stamp') && $('.meter .dash-note'),'suggestion, freshness and budget');
+  await click('#ask-capy');
+  const chat = $('#quick-chat');
+  check(chat.open && chat.scrollWidth<=chat.clientWidth,'quick chat layout');
+  const input=chat.querySelector('input');
+  input.value='Claude';
+  chat.querySelector('form').requestSubmit();
+  check(chat.querySelector('section').lastChild.textContent.includes('Claude'),'specific provider');
+  await click('[data-topic]');
+  check(chat.querySelector('section').lastChild.textContent.includes('%'),'remaining quota');
+  const engine = window.speechSynthesis;
+  let opened, spoken, cancelled;
+  const voice = { lang: config.langResolved, localService:true };
+  const synth = { getVoices: () => [{lang:voice.lang,localService:false},voice],
+    speak: u => { spoken=u; }, cancel: () => { cancelled=true; } };
+  Object.defineProperty(window,'speechSynthesis',{configurable:true,value:synth});
+  const OriginalUtterance=window.SpeechSynthesisUtterance;
+  window.SpeechSynthesisUtterance=class { constructor(text) { this.text=text; } };
+  const previousOpen=capy.openUrl;
+  capy.openUrl=url=>{opened=url;};
+  await click('#ask-read');
+  check(spoken?.voice===voice && spoken.text.includes('%'),'local voice');
+  await click('#ask-web');
+  check(cancelled && opened==='https://chatgpt.com/','stop and open without user data');
+  capy.openUrl=previousOpen;
+  window.SpeechSynthesisUtterance=OriginalUtterance;
+  Object.defineProperty(window,'speechSynthesis',{configurable:true,value:engine});
+  await click('#ask-close');
+  check(!chat.open && !chat.querySelector('section').children.length,'clear chat');
   await click('#btn-settings');
   await click('#pref-cli'); check(config.allowCli===false,'disable background CLIs');
+  await click('#btn-settings');
+  await click('[data-enable-agy]');
+  await click('#btn-settings');
+  check(config.allowGeminiUsage && !config.allowCli,'Gemini only');
+  await click('#pref-agy'); check(!config.allowGeminiUsage && !config.allowCli,'remove Gemini exception');
   await click('#pref-cli'); check(config.allowCli===true,'restore background CLIs');
   await action('open');
   for(const [i,count] of [7,30,90].entries()){
@@ -33,6 +66,7 @@ async function smoke() {
   transfer.items.add(new File([JSON.stringify({capyu:1,prefs:{usdRate:36,autoStart:false}})],'prefs.json'));
   $('#dash-file').files=transfer.files;
   $('#dash-file').dispatchEvent(new Event('change',{bubbles:true})); await tick();
+  for(let i=0; i<60 && !document.querySelector('[data-dash="apply"]'); i++) await tick();
   await action('apply'); check(config.usdRate===36 && config.autoStart,'import allowlist');
   await click('[data-back]'); await click('[data-edit]');
   const date=$('[data-f="billingDate"]');
@@ -54,9 +88,39 @@ app.whenReady().then(async()=>{
     await aux.loadFile(path.join(__dirname,'../src/renderer',page+'.html'));
     const ok=await aux.webContents.executeJavaScript(page==='bar' ?
       "config.barHidden=['claude-1'];render();document.querySelectorAll('.it').length===7" :
-      "document.querySelector('#capy').dataset.outfit==='scarf' && getComputedStyle(document.querySelector('.scarf')).display!=='none'");
+      "document.querySelector('#capy').dataset.outfit==='scarf' && document.querySelector('#capy').getContext('2d').getImageData(24,35,1,1).data[3]===255");
     if(!ok) throw Error(page);
+    if (page==='pet') {
+      const preview = await aux.webContents.executeJavaScript('('+petSmoke.toString()+')()');
+      if (process.env.CAPYU_PREVIEW) fs.writeFileSync(process.env.CAPYU_PREVIEW,Buffer.from(preview.split(',')[1],'base64'));
+    }
     console.log(page,'passed');
   }
   app.exit(0);
 }).catch(e=>{console.error(e); app.exit(1);});
+
+async function petSmoke() {
+  const el = document.querySelector('#capy');
+  const sheet = document.createElement('canvas');
+  sheet.width = 768; sheet.height = 208;
+  const ctx = sheet.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  // Wait past the initial blink before exporting the preview.
+  await new Promise(resolve => setTimeout(resolve, 180));
+  const actions = ['chill','wave','worried','panic'];
+  for (const [i,action] of actions.entries()) {
+    el.dataset.action = action;
+    el.dataset.outfit = ['classic','scarf','classic','crown'][i];
+    await Promise.resolve();
+    ctx.drawImage(el,i*192,0,192,208);
+  }
+  delete el.dataset.action;
+  el.setPointerCapture = () => {};
+  const fire = (name,x=0) => el.dispatchEvent(new PointerEvent(name,{button:0,screenX:x}));
+  fire('pointerdown'); fire('pointermove',-20);
+  if (!el.classList.contains('drag') || el.dataset.direction!=='left') throw Error('drag');
+  fire('pointerup');
+  for(let i=0;i<2;i++) { fire('pointerdown'); fire('pointerup'); }
+  if(el.dataset.action!=='pat' || el.classList.contains('drag')) throw Error('pat');
+  return sheet.toDataURL();
+}

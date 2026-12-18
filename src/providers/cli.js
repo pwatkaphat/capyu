@@ -3,12 +3,29 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-let enabled = true;
-function setCliEnabled(value) { enabled = value !== false; }
+let enabled = true, allowGeminiUsage = false;
+function setCliEnabled(value, geminiOnly = false) {
+  enabled = value !== false;
+  allowGeminiUsage = geminiOnly === true;
+}
+function geminiUsageEnabled() {
+  return (enabled || allowGeminiUsage) && process.env.CAPY_NO_CLI_AUTO !== '1';
+}
+// The exception grants only this fixed executable and quota command, never arbitrary CLI arguments.
+function readGeminiUsage(cwd) {
+  if (!geminiUsageEnabled()) return Promise.reject(Object.assign(new Error('CLI disabled'), { code: 'CLI_DISABLED' }));
+  const installed = process.platform === 'win32' && process.env.LOCALAPPDATA
+    ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : null;
+  const program = installed && fs.existsSync(installed) ? installed : 'agy';
+  return execute(program, ['usage','--json'], {cwd,timeout:12000,maxBuffer:128*1024});
+}
 function cliEnabled() { return enabled && process.env.CAPY_NO_CLI_AUTO !== '1'; }
 
 function runCli(program, args, { cwd, timeout = 5000, maxBuffer = 1024 * 1024 } = {}) {
   if (!cliEnabled()) return Promise.reject(Object.assign(new Error('CLI disabled'), { code: 'CLI_DISABLED' }));
+  return execute(program,args,{cwd,timeout,maxBuffer});
+}
+function execute(program,args,{cwd,timeout,maxBuffer}) {
   return new Promise((resolve, reject) => {
     const child = execFile(program, args, {
       cwd, timeout, maxBuffer, encoding: 'utf8', windowsHide: true, shell: false,
@@ -35,4 +52,4 @@ async function refreshClaude() {
     await runCli(process.env.ComSpec || 'cmd.exe', ['/d','/q','/s','/c','claude.cmd mcp list'], { timeout: 30000 });
   }
 }
-module.exports = { runCli, cliEnabled, setCliEnabled, refreshClaude };
+module.exports = { geminiUsageEnabled, readGeminiUsage, runCli, cliEnabled, setCliEnabled, refreshClaude };

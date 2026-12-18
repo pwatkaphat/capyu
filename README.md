@@ -1,5 +1,7 @@
 # CapyU
 
+**[Ask Capy](docs/ask-capy.png)** is available in the footer and the pet’s right-click menu. Ask for a service by name or use the quota, reset or error shortcuts. Answers use the latest local provider data and preset rules. Closing the dialog clears the conversation. Read aloud requires an installed local voice in the app language. Win + H uses Windows dictation. ChatGPT / Voice opens the ChatGPT website in your browser without transferring the question or account data from CapyU. Select Voice there to begin.
+
 [ภาษาไทย](README.th.md) · **English**
 
 A free, 100% local **Windows 11** tray + taskbar widget that shows how much of your AI and dev-service quota is used — Claude, ChatGPT/Codex, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase, ElevenLabs, Kimi, SiliconFlow, the OpenAI / Anthropic API cost reports, or any JSON endpoint.
@@ -10,11 +12,11 @@ No server, no account, no fees. CapyU only makes **read-only** calls to each pro
 
 *Screenshots use made-up demo data.*
 
-## Background CLI commands in v1.12.1
+## Background CLI commands in v1.12.3
 
 Automatic quota checks stay enabled by default. CapyU requests hidden windows and closes CLI input immediately. If a terminal still appears, turn off **Settings → General → Allow background CLI commands**. This blocks new provider commands even during manual refresh and after restart. It lets existing commands finish.
 
-API and local file reads still work. Live AGY quota, Claude CLI renewal, GitHub CLI authentication and PowerShell access to Supabase credentials require the switch. Some services may need a manually supplied token. Enable the switch and refresh to resume.
+API and local file reads still work. To allow only Gemini, turn on **Allow Gemini quota checks via agy only** after disabling background commands. Claude CLI renewal, GitHub CLI authentication and PowerShell access to Supabase credentials require the switch. Some services may need a manually supplied token. Enable the switch and refresh to resume.
 
 ## Using v1.12.0
 
@@ -37,7 +39,7 @@ Grab `CapyU-<version>.exe` from [Releases](../../releases/latest) and double-cli
 - **Will it run out? When does it reset?** Every meter that has a % and a reset time says either *"Likely runs out today 14:30 (in 53 m) — 1 h 19 m before reset"* or *"Should last until reset"*, plus the exact reset time. It is projected from your burn rate in the current quota window (blended with the last ~hour), so it **works from the very first launch — no history needed**, which is what you want on a free plan. Shown on cards, in the forecast view, the popup bubble and the pet. If a meter's window length is unknown, CapyU shows only the reset time instead of guessing.
 - **Alerts** (Windows notifications): remaining quota at **30 / 20 / 10 / 5 / 3 / 1 %**, **"will run out before it resets"** (once per cycle, when it is about an hour away), and **payment reminders 5 / 3 / 1 days before** a due date. All adjustable or off in ⚙.
 - **Taskbar strip**: compact % for every service on the taskbar. Drag `⋮` to move it, left-click opens the popup, right-click opens the menu.
-- **Capy pet 🐹**: a small capybara that floats on your desktop, changes mood with your usage (chill / worried / panic), talks in a speech bubble, and can be dragged anywhere. Click = open CapyU, double-click = pat, right-click = menu. Show/hide it in ⚙, the tray menu, or its own menu.
+- **Capy pet 🐹**: a pixel capybara that waves on hover, naps when idle, floats on your desktop, changes mood with your usage (chill / worried / panic), talks in a speech bubble, and can be dragged anywhere. Click = open CapyU, double-click = pat, right-click = menu with sizes 80, 112 and 144 px. Show/hide it in ⚙, the tray menu, or its own menu.
 - **Next-month plan estimate** (⚙ → 📈): from the usage history stored on your PC (numbers only, never tokens) it estimates which tier fits (Claude Pro / Max 5x / 20x, ChatGPT Plus / Pro, Google AI Pro / Ultra), projected pay-as-you-go API spend, a sensible budget, and top-ups for prepaid services. It is an **estimate** — low-confidence data never triggers an upgrade/downgrade suggestion. Prices are approximate list prices; override them in `config.json` → `planPrices`, e.g. `{"claude":{"max5":90}}`.
 - **Light and dark** Fluent theme following Windows' app mode (the taskbar strip stays dark). **Collapsible cards**, custom names, reordering, several accounts of the same service.
 - **Thai / English / 中文** UI, auto-detected from Windows (change in ⚙).
@@ -49,7 +51,7 @@ Grab `CapyU-<version>.exe` from [Releases](../../releases/latest) and double-cli
 |---|---|---|
 | **Claude** | A: install Claude Code and run `claude` once to log in (CapyU reads `~/.claude/.credentials.json`). B: `✎` → paste the claude.ai `sessionKey` cookie | 5-hour window, weekly, Opus/Sonnet, extra usage |
 | **ChatGPT / Codex** | Install the Codex CLI and run `codex login` (reads `~/.codex/auth.json`) | Codex 5-hour + weekly limits, code review |
-| **Gemini** | Reads live quota from the Antigravity CLI (`agy`) `/usage`; mode `api` in `✎` adds Gemini Code Assist / Gemini API | Used / remaining for the Gemini model group, 5-hour and weekly, with reset times |
+| **Gemini** | Reads live quota from `agy usage --json` with a five-minute cache. Manual refresh skips the cache. Select `api` in `✎` for Gemini Code Assist / Gemini API | Used / remaining for the Gemini model group, 5-hour and weekly, with reset times |
 | **OpenRouter** | API key | Key limit / credits, daily and monthly spend, balance |
 | **DeepSeek** · **Kimi** · **SiliconFlow** | API key (+ optional starting balance to show a %) | Remaining credit |
 | **Vercel** | Reads (and refreshes) the Vercel CLI login, or paste an access token | Usage / spend this billing cycle vs. your plan quota |

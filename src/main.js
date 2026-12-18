@@ -390,7 +390,7 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
   state[inst.id] = pending;
   push();
   try {
-    const data = await providers.withDeadline(p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {}), 120000);
+    const data = await providers.withDeadline(p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {}, { manual }), 120000);
     if (state[inst.id] !== pending) return;
     backoffUntil.delete(inst.id);
     state[inst.id] = { loading: false, data, error: null, hint: null, updatedAt: Date.now() };
@@ -540,14 +540,15 @@ function createBar() {
 // ---------- Capy desktop pet ----------
 // A small transparent always-on-top window with the mascot (click = open CapyU, drag = move, right-click = menu).
 let pet = null;
-const PET_W = 240, PET_H = 210;
+const PET_W = 240, PET_H = 250;
+function petSize() { return [80,112,144].includes(config.petSize) ? config.petSize : 112; }
 function placePet() {
   if (!pet || pet.isDestroyed()) return;
   const wa = screen.getPrimaryDisplay().workArea;
   let x = Number.isFinite(config.petX) ? config.petX : wa.x + wa.width - PET_W - 8;
   let y = Number.isFinite(config.petY) ? config.petY : wa.y + wa.height - PET_H + 4;
   const d = screen.getDisplayNearestPoint({ x: x + PET_W / 2, y: y + PET_H / 2 }).bounds;
-  x = Math.max(d.x - PET_W / 2, Math.min(x, d.x + d.width - PET_W / 2)); y = Math.max(d.y, Math.min(y, d.y + d.height - PET_H / 2));
+  x = Math.max(d.x - (PET_W - petSize()) / 2, Math.min(x, d.x + d.width - (PET_W + petSize()) / 2)); y = Math.max(d.y, Math.min(y, d.y + d.height - PET_H));
   pet.setPosition(Math.round(x), Math.round(y));
 }
 function createPet() {
@@ -563,17 +564,39 @@ function createPet() {
   const showIt = () => { if (pet && !pet.isDestroyed() && !pet.isVisible()) { placePet(); pet.showInactive(); } };
   pet.once('ready-to-show', showIt);
   pet.webContents.once('did-finish-load', () => setTimeout(showIt, 400));   // transparent windows sometimes never fire ready-to-show
-  pet.on('closed', () => { pet = null; });
+  // Allow clicks through the empty area around the sprite and its bubble.
+  const overlay = pet;
+  let ignored = false, captured = false;
+  overlay.webContents.on('ipc-message', (_event, channel, value) => {
+    if (channel === 'pet-capture') captured = !!value;
+  });
+  const hitTest = setInterval(() => {
+    if (captured || !overlay.isVisible()) return;
+    const bounds = overlay.getBounds(), cursor = screen.getCursorScreenPoint();
+    const outside = Math.abs(cursor.x - bounds.x - bounds.width / 2) > petSize()/2 ||
+      cursor.y < bounds.y + bounds.height - 4 - Math.ceil(petSize()*52/48);
+    if (outside !== ignored) overlay.setIgnoreMouseEvents(ignored = outside);
+  }, 60);
+  overlay.on('closed', () => { clearInterval(hitTest); if (pet === overlay) pet = null; });
 }
 function destroyPet() { if (pet && !pet.isDestroyed()) pet.destroy(); pet = null; }
 ipcMain.on('pet-click', () => toggle(undefined, pet && !pet.isDestroyed() ? { ...pet.getBounds(), isPet: true } : undefined));
 ipcMain.on('pet-move', (_e, dx, dy) => { if (!pet || pet.isDestroyed()) return; const [x, y] = pet.getPosition(); pet.setPosition(Math.round(x + Number(dx) || x), Math.round(y + Number(dy) || y)); });
-ipcMain.on('pet-drop', () => { if (!pet || pet.isDestroyed()) return; const [x, y] = pet.getPosition(); config.petX = x; config.petY = y; saveConfig(config); });
+ipcMain.on('pet-drop', () => { if (!pet || pet.isDestroyed()) return; const [x, y] = pet.getPosition(); config.petX = x; config.petY = y; placePet(); [config.petX, config.petY] = pet.getPosition(); saveConfig(config); });
 ipcMain.on('pet-menu', () => {
   if (!pet || pet.isDestroyed()) return;
   Menu.buildFromTemplate([
     { label: tr('เปิด CapyU'), click: () => toggle(true, pet && !pet.isDestroyed() ? { ...pet.getBounds(), isPet: true } : undefined) },
     { label: tr('รีเฟรชตอนนี้'), click: () => refreshAll({ manual: true }) },
+    { label: { th: 'ถาม Capy', en: 'Ask Capy', zh: '问问 Capy' }[curLang()], click: () => {
+      toggle(true, pet && !pet.isDestroyed() ? { ...pet.getBounds(), isPet: true } : undefined);
+      win.webContents.send('ask-capy');
+    } },
+    { label: { th: 'ขนาด Capy', en: 'Capy size', zh: 'Capy 大小' }[curLang()],
+      submenu: [80,112,144].map(size => ({
+        label: size + ' px', type: 'radio', checked: petSize() === size,
+        click: () => { config.petSize = size; saveConfig(config); placePet(); sendAll('config', publicConfig()); },
+      })) },
     { label: { th: 'ซ่อนตัว Capy', en: 'Hide Capy', zh: '隐藏 Capy' }[curLang()], click: () => { config.showPet = false; saveConfig(config); destroyPet(); sendAll('config', publicConfig()); } },
     { type: 'separator' },
     { label: tr('ออก'), click: () => { app.isQuitting = true; app.quit(); } },
@@ -720,8 +743,10 @@ ipcMain.handle('save-prefs', (_e, prefs) => {
   Object.assign(config, Insights.options(prefs));
   if (typeof prefs.allowCli === 'boolean') {
     config.allowCli = prefs.allowCli;
-    setCliEnabled(config.allowCli);
+    config.allowGeminiUsage = false;
   }
+  if (config.allowCli === false && typeof prefs.allowGeminiUsage === 'boolean') config.allowGeminiUsage = prefs.allowGeminiUsage;
+  setCliEnabled(config.allowCli, config.allowGeminiUsage);
   if (prefs.refreshFastMinutes !== undefined) config.refreshFastMinutes = Math.max(1, Number(prefs.refreshFastMinutes) || 1);
   if (prefs.refreshSlowMinutes !== undefined) config.refreshSlowMinutes = Math.max(1, Number(prefs.refreshSlowMinutes) || 10);
   if (prefs.notifyRemain !== undefined) {
@@ -792,7 +817,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('th.co.robocloud.capyu');
   log('boot ready', Math.round(process.uptime() * 1000) + 'ms');
   config = loadConfig();
-  setCliEnabled(config.allowCli);
+  setCliEnabled(config.allowCli, config.allowGeminiUsage);
   billingAlerts = loadBillingAlerts();
   loadStateCache();            // last known numbers → cards are filled the moment the popup opens
   const firstRun = !fs.existsSync(CONFIG_FILE());

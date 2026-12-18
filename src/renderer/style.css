@@ -511,3 +511,26 @@ textarea.px-input { resize: vertical; min-height: 74px; }
 .dash-times .px-input { flex:1; min-width:0; }
 #usd-rate { width:94px; }
 .dash-switch { margin-bottom:8px; font-size:12px; background:rgba(var(--accent-rgb),.1); padding:9px; border-left:3px solid var(--accent); border-radius:4px; overflow-wrap:anywhere; }
+
+#ask-capy, #quick-chat button {
+  background:transparent; border:0; color:var(--accent); cursor:pointer; font:inherit;
+}
+#quick-chat {
+  margin:auto; width:calc(100% - 20px); height:calc(100% - 24px); max-width:420px;
+  padding:14px; color:var(--text); background:var(--bg); border:1px solid var(--border-strong);
+  border-radius:16px; font-size:13px; line-height:1.45;
+}
+#quick-chat::backdrop { background:#0008; }
+#quick-chat[open] { display:flex; flex-direction:column; gap:10px; }
+#quick-chat :is(header,footer,form,div) { display:flex; align-items:center; justify-content:space-between; gap:5px; }
+#quick-chat header { font-size:16px; }
+#quick-chat small { color:var(--muted); }
+#quick-chat button { padding:5px 7px; border-radius:8px; }
+#quick-chat button:hover, #ask-capy:hover { background:var(--card-hover); }
+#quick-chat section { flex:1; overflow:auto; user-select:text; position:relative; }
+#quick-chat p { white-space:pre-line; overflow-wrap:anywhere; padding:10px 12px; margin:0 12px 10px 0;
+  border-radius:4px 14px 14px; background:var(--card); width:fit-content; max-width:94%; }
+#quick-chat .ask-user { margin:0 0 10px auto; background:rgba(var(--accent-rgb),.16); border-radius:14px 4px 14px 14px; }
+#quick-chat [data-topic] { font-size:12px; border:1px solid var(--border-strong); }
+#quick-chat input { flex:1; width:0; min-width:0; padding:10px; color:inherit; background:var(--input-bg); border-radius:10px; border:1px solid var(--border-strong); }
+#quick-chat #ask-send { background:var(--accent); color:var(--accent-ink); font-size:18px; width:36px; }

@@ -56,9 +56,11 @@
     $('#bubble-text').textContent = text; $('#bubble').classList.remove('hidden');
     clearTimeout(bubbleTimer); bubbleTimer = setTimeout(() => $('#bubble').classList.add('hidden'), ms);
   }
-  function setMood(m) {
-    const el = $('#capy');
-    if (m !== mood) { mood = m; el.classList.remove('chill', 'worried', 'panic', 'busy'); el.classList.add(m); }
+  let actionTimer;
+  function react(name, ms) {
+    clearTimeout(actionTimer);
+    el.dataset.action = name;
+    actionTimer = setTimeout(() => { delete el.dataset.action; }, ms);
   }
   function update(initial) {
     const days = config.activeDays || 0;
@@ -68,7 +70,10 @@
     if (Insights.quiet(config)) $('#bubble').classList.add('hidden');
     const s = summary();
     const m = s.max >= 90 ? 'panic' : s.max >= 60 ? 'worried' : (s.loading && !s.anyData) ? 'busy' : 'chill';
-    setMood(m);
+    mood = m;
+    el.dataset.mood = mood;
+    if (mood !== 'chill' && el.dataset.action === 'sleep') delete el.dataset.action;
+    document.documentElement.style.setProperty('--size', ([80,112,144].includes(config.petSize) ? config.petSize : 112) + 'px');
     const rank = s.max >= 90 ? 2 : s.max >= 60 ? 1 : 0;
     if (!initial && rank > lastRank) say(statusLine(s), 9000);         // things just got worse: tell the user
     lastRank = rank;
@@ -84,25 +89,36 @@
 
   // ---- input: click / double-click / drag / right-click ----
   const el = $('#capy');
+  el.addEventListener('pointerenter', () => {
+    if (!dragging && !down && mood === 'chill' && el.dataset.action !== 'pat') react('wave', 1250);
+  });
+  el.addEventListener('lostpointercapture', () => {
+    capy.petCapture?.(false);
+    if (dragging) capy.petDrop();
+    down = null; dragging = false; el.classList.remove('drag');
+  });
   let down = null, dragging = false, lastClick = 0;
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    down = { x: e.screenX, y: e.screenY }; dragging = false; el.setPointerCapture(e.pointerId);
+    down = { x: e.screenX, y: e.screenY }; dragging = false; el.setPointerCapture(e.pointerId); capy.petCapture?.(true);
   });
   el.addEventListener('pointermove', e => {
     if (!down) return;
     const dx = e.screenX - down.x, dy = e.screenY - down.y;
     if (!dragging && Math.hypot(dx, dy) < 4) return;
+    if (dx) el.dataset.direction = dx < 0 ? 'left' : 'right';
+    lastClick = 0;
     dragging = true; el.classList.add('drag');
     capy.petMove(dx, dy); down = { x: e.screenX, y: e.screenY };
   });
   el.addEventListener('pointerup', e => {
     if (!down) return;
     const wasDrag = dragging; down = null; dragging = false; el.classList.remove('drag');
+    capy.petCapture?.(false);
     try { el.releasePointerCapture(e.pointerId); } catch {}
-    if (wasDrag) { capy.petDrop(); return; }
+    if (wasDrag) { capy.petDrop(); hop(); return; }
     const now = Date.now();
-    if (now - lastClick < 380) { lastClick = 0; hop(); for (let i = 0; i < 3; i++) setTimeout(() => fx(pick(['💕', '✨', '🍊'])), i * 140); say(pick(S[L()].pat), 3500); return; }
+    if (now - lastClick < 380) { lastClick = 0; react('pat', 1800); hop(); for (let i = 0; i < 3; i++) setTimeout(() => fx(pick(['💕', '✨', '🍊'])), i * 140); say(pick(S[L()].pat), 3500); return; }
     lastClick = now; hop();
     setTimeout(() => { if (lastClick === now) { lastClick = 0; say(statusLine(summary()), 5000); capy.petClick(); } }, 390);
   });
@@ -117,11 +133,13 @@
   }
   setInterval(() => { if (!document.hidden) chatter(); }, 17 * 60 * 1000);
   setInterval(refreshForecast, 30 * 60 * 1000);
-  setInterval(() => { if (mood === 'chill') { const e = $('#capy'); e.classList.toggle('awake', Math.random() < 0.7); } }, 6000);
+  setInterval(() => {
+    if (!document.hidden && !down && !el.dataset.action && mood === 'chill' && !el.matches(':hover')) react('sleep', 7500);
+  }, 60000);
 
   capy.init().then(init => {
     catalog = init.catalog; config = init.config; state = init.state || {}; lang = config.langResolved || 'th';
-    update(true); $('#capy').classList.add('awake');
+    update(true); if (mood === 'chill') react('wave', 1500);
     say(S[L()].hello, 6000); refreshForecast();
     capy.onState(s => { state = s; update(false); });
     capy.onConfig(c => { config = c; lang = c.langResolved || 'th'; update(true); });

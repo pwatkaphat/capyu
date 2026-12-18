@@ -47,30 +47,7 @@ html, body {
   display: grid;
   place-items: center;
 }
-.capygrid {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  grid-template: repeat(2, 6px) / repeat(2, 6px);
-  place-content: center;
-  gap: 4px;
-  pointer-events: none;
-  animation: capygrid-turn 5s linear infinite;
-}
-.capygrid i {
-  border-radius: 50%;
-  background: #a6b5c4;
-}
-.capygrid i:nth-child(2) {
-  background: #60cdff;
-  box-shadow: 0 0 5px #60cdff80;
-}
-@keyframes capygrid-turn {
-  to { transform: rotate(1turn); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .capygrid { animation: none; }
-}
+.brand { width: 24px; height: 24px; pointer-events: none; }
 #items { display: inline-flex; align-items: center; gap: 10px; }
 .it { display: inline-flex; align-items: center; gap: 5px; position: relative; }
 .logo {

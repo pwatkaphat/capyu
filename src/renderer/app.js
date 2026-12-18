@@ -90,7 +90,7 @@ function overallLeader() {
 function renderLead() {
   const { max, lead } = overallLeader();
   const el = $('#lead');
-  if (!lead) { el.innerHTML = '<span class="letter">…</span>'; document.body.classList.remove('shake'); return; }
+  if (!lead) { el.title = "CapyU"; el.innerHTML = '<img src="../../assets/icon.png" alt="CapyU">'; document.body.classList.remove('shake'); return; }
   const t = typeOf(lead.type);
   const src = icons[lead.id] || t.icon;
   el.innerHTML = (src ? `<img class="${iconQuotaClass(lead.type, state[lead.id]).trim()}" src="${esc(src)}" alt="">` : `<span class="letter" style="color:${t.color === '#f2f2f2' ? 'var(--text)' : t.color}">${esc(t.glyph)}</span>`)
@@ -146,6 +146,10 @@ function renderMain() {
     }
     if (st.error) body += `<div class="err">⚠ ${esc(st.error)}</div>${st.hint ? `<div class="err-hint">${linkify(esc(st.hint))}</div>` : ''}`;
     if (!st.data && !st.error) body = `<div class="loading"><span class="spin">◐</span> กำลังโหลด…</div>`;
+    if (!folded && inst.type === 'gemini' && config.allowCli === false && !config.allowGeminiUsage &&
+        String(inst.settings?.mode || 'auto').trim().toLowerCase() !== 'api') {
+      body += '<button class="big-btn ghost" data-enable-agy="1">เปิดอ่านโควตา Gemini อัตโนมัติผ่าน agy</button>';
+    }
     if (!folded) body += billingHtml(inst, st.data);
     body += Dashboard.stamp(st,inst);
     return `
@@ -254,6 +258,7 @@ function renderSettings() {
     <div class="pref"><span>ปักหมุด (ไม่ซ่อนเมื่อคลิกที่อื่น · ลากหัวเพื่อย้าย)</span><input type="checkbox" class="px-check" id="pref-pin" ${config.pinned ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงแถบบน Taskbar (ลาก ⋮ เลื่อน · คลิกขวาเปิดเมนู)</span><input type="checkbox" class="px-check" id="pref-bar" ${config.showBar !== false ? 'checked' : ''}></div>
     <label class="pref"><span>อนุญาตให้เรียก CLI เบื้องหลัง</span><input type="checkbox" class="px-check" id="pref-cli" ${config.allowCli !== false ? 'checked' : ''}></label>
+    ${config.allowCli === false ? '<label class="pref"><span>ยกเว้นให้ Gemini อ่านโควตาผ่าน agy</span><input type="checkbox" class="px-check" id="pref-agy" ' + (config.allowGeminiUsage ? 'checked' : '') + '></label>' : ''}
     <div class="dash-note">ถ้า Terminal เด้ง ให้ปิดตัวเลือกนี้ บางบริการอาจต้องใช้โทเคนหรือแสดงได้เฉพาะข้อมูลในเครื่อง</div>
     <div class="pref"><span>เตือนเมื่อคาดว่าจะหมดก่อนรีเซ็ต</span><input type="checkbox" class="px-check" id="pref-runout" ${config.notifyRunout !== false ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงตัว Capy (pet) บนหน้าจอ (คลิก = เปิด · ลากย้าย · คลิกขวา = เมนู)</span><input type="checkbox" class="px-check" id="pref-pet" ${config.showPet !== false ? 'checked' : ''}></div>
@@ -404,7 +409,12 @@ document.addEventListener('click', async e => {
   }
   if (b.id === 'pref-auto') { config = await capy.savePrefs({ autoStart: b.checked }); return; }
   if (b.id === 'pref-pin') { config = await capy.savePrefs({ pinned: b.checked }); return render(); }
-  if (b.id === 'pref-cli') { config = await capy.savePrefs({ allowCli: b.checked }); return; }
+  if (b.id === 'pref-cli' || b.id === 'pref-agy' || d.enableAgy) {
+    config = await capy.savePrefs(b.id === 'pref-cli' ? { allowCli: b.checked } : { allowGeminiUsage: !!d.enableAgy || b.checked });
+    render();
+    for (const p of config.providers) if (p.enabled && p.type === 'gemini') capy.refresh(p.id);
+    return;
+  }
   if (b.id === 'pref-runout') { config = await capy.savePrefs({ notifyRunout: b.checked }); return; }
   if (b.id === 'pref-pet') { config = await capy.savePrefs({ showPet: b.checked }); return; }
   if (b.id === 'pref-bar') { config = await capy.savePrefs({ showBar: b.checked }); return; }
@@ -442,7 +452,7 @@ document.addEventListener('change', async e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !document.querySelector('#quick-chat[open]')) {
     clearConfirm();
     if (view !== 'main') { view = 'main'; render(); }
     else capy.hide();
@@ -465,6 +475,7 @@ function alertBox(msg, ok = false) {
   catalog = init.catalog; config = init.config; state = init.state || {}; icons = init.icons || {}; version = init.version || '';
   window.I18N_DOM.setLang(config.langResolved);
   render();
+  QuickChat.init();
   capy.onState(s => { state = s; if (view === 'main') render(); else { bubble(); renderLead(); } });
   capy.onIcons(m => {
     icons = m;
@@ -474,6 +485,6 @@ function alertBox(msg, ok = false) {
       renderLead();
     } else render();
   });
-  capy.onConfig(c => { config = c; window.I18N_DOM.setLang(config.langResolved); if (view === 'main') render(); });
+  capy.onConfig(c => { config = c; QuickChat.localize(); window.I18N_DOM.setLang(config.langResolved); if (view === 'main') render(); });
   setInterval(() => { if (view === 'main') renderMain(); $('#foot-left').textContent = ago(Math.max(0, ...Object.values(state).map(s => s.updatedAt || 0))) || '–'; }, 30000);
 })();

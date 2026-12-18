@@ -4,7 +4,7 @@
 // 3) Official GCP Cloud Monitoring + Service Usage for Gemini API (generativelanguage.googleapis.com)
 const fs = require('fs');
 const path = require('path');
-const { cliEnabled, runCli } = require('./cli');
+const { geminiUsageEnabled, readGeminiUsage } = require('./cli');
 const { http, home, readJsonFile, clampPct, toIso, fmtNum, ProviderError } = require('./util');
 
 // OAuth client of the open-source Gemini CLI (installed-app client; its source documents the value as non-secret).
@@ -66,24 +66,24 @@ function pacificDayWindow(now = new Date()) {
   return { startMs, nextResetIso: new Date(nextResetMs).toISOString() };
 }
 
-async function fetchAntigravityQuota() {
-  if (!cliEnabled()) return null;
-  const installedAgy = process.platform === 'win32' && process.env.LOCALAPPDATA
-    ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
-    : null;
-  const agy = installedAgy && fs.existsSync(installedAgy) ? installedAgy : 'agy';
+// Reuse live quota for five minutes unless manually refreshed.
+const AGY_TTL_MS = 5 * 60 * 1000;
+let agyCache = null;
+async function fetchAntigravityQuota({ force = false } = {}) {
+  if (!geminiUsageEnabled()) { agyCache = null; return null; }
+  if (!force && agyCache && Date.now() - agyCache.at < AGY_TTL_MS) return agyCache.value;
+  const value = await runAntigravityQuota();
+  if (value) agyCache = { at: Date.now(), value };
+  return value;
+}
+async function runAntigravityQuota() {
   const unavailable = () => new ProviderError(
     'ดึงโควตา Gemini จาก Antigravity CLI ไม่ได้',
     'เปิด agy ใน Terminal แล้วตรวจว่า /usage แสดงโควตา จากนั้นกดรีเฟรชใน CapyU'
   );
   let result;
   try {
-    const stdout = await runCli(agy, ['--print', '/usage', '--output-format', 'json', '--print-timeout', '8s'], {
-      cwd: home(),
-      timeout: 12000,
-      maxBuffer: 128 * 1024,
-    });
-    result = JSON.parse(stdout);
+    result = JSON.parse(await readGeminiUsage(home()));
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw unavailable();
@@ -330,7 +330,7 @@ module.exports = {
     { key: 'project', label: 'Google Cloud project ID (เว้นว่าง = หาอัตโนมัติ)', type: 'text', placeholder: 'เช่น gen-lang-client-xxx (ไม่ใช่ตัวเลข project number)' },
     { key: 'dailyLimit', label: 'โควตา Gemini API รายวัน (req/วัน · เว้นว่าง = อัตโนมัติ)', type: 'number', placeholder: '1500' },
   ],
-  async fetch(settings = {}) {
+  async fetch(settings = {}, _secrets, ctx = {}) {
     const mode = String(settings.mode || 'auto').trim().toLowerCase();
     // agy can fail transiently (slow start while Windows boots, a busy machine). Retry once, and if it still fails
     // fall through to the log / API sources below instead of failing the whole card; only report the agy error if
@@ -338,7 +338,7 @@ module.exports = {
     let agyError = null, agyQuota = null;
     if (mode !== 'api') {
       for (let attempt = 0; attempt < 2 && !agyQuota; attempt++) {
-        try { agyQuota = await fetchAntigravityQuota(); agyError = null; break; }
+        try { agyQuota = await fetchAntigravityQuota({ force: !!ctx.manual }); agyError = null; break; }
         catch (e) { agyError = e; if (attempt === 0) await new Promise(r => setTimeout(r, 1500)); }
       }
     }
@@ -351,7 +351,9 @@ module.exports = {
   },
   async fetchFallback(settings = {}, mode = 'auto') {
 
-    const cliNote = 'สถิติจาก log ในเครื่อง · เปิด agy เพื่อดูโควตาจริงด้วย /usage';
+    const cliNote = !geminiUsageEnabled()
+      ? 'ปิดการอ่านโควตา Gemini ผ่าน agy อยู่ · ค่า API แยกจากโควตา 5 ชม. และรายสัปดาห์'
+      : 'สถิติจาก log ในเครื่อง · เปิด agy เพื่อดูโควตาจริงด้วย /usage';
     const envProject = (settings.project || process.env.GOOGLE_CLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT_ID || '').trim() || undefined;
     if (envProject && /^\d+$/.test(envProject)) {
       throw new ProviderError('Project ID ต้องเป็นชื่อโปรเจกต์ ไม่ใช่ตัวเลข', 'ใช้ Project ID (เช่น my-project-123) แทน Project Number ใน ⚙');

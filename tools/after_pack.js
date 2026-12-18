@@ -9,6 +9,11 @@ const REMOVE = ['dxcompiler.dll', 'd3dcompiler_47.dll', 'vk_swiftshader.dll', 'v
 
 exports.default = async function afterPack(context) {
   if (process.env.CAPY_KEEP_GPU_FILES === '1') return;
+  if (context.electronPlatformName === 'win32') {
+    require('node:child_process').execFileSync(process.execPath, [
+      path.join(__dirname, 'set_exe_icon.js'), path.join(context.appOutDir, 'CapyU.exe')
+    ]);
+  }
   let freed = 0;
   for (const f of REMOVE) {
     const p = path.join(context.appOutDir, f);

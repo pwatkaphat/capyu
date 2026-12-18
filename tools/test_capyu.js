@@ -178,3 +178,44 @@ test('A response body that stalls mid-download times out instead of hanging the 
     await assert.rejects(withDeadline(new Promise(() => {}), 100), /นานเกินไป/);
   } finally { srv.closeAllConnections(); srv.close(); }
 });
+
+test('Gemini-only permission reads agy usage without unlocking any other CLI', async () => {
+  const calls = [];
+  const proc = {platform:'win32',env:{}};
+  const cp = {execFile(program,args,opts,done) {
+    calls.push([program,...args]);
+    queueMicrotask(() => done(null,JSON.stringify({status:'SUCCESS',command:{name:'usage',data:{
+      groups:[{name:'Gemini Models',buckets:[
+        {window:'weekly',remaining_fraction:0.28,reset_time:'2027-02-01T00:00:00Z'},
+        {window:'5h',remaining_fraction:1}
+      ]}]
+    }}})));
+    return {stdin:{end(){}}};
+  }};
+  function load(file,stubs) {
+    const mod = {exports:{}};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../src/providers/'+file),'utf8'),{
+      module:mod,process:proc,require:k=>stubs[k] || require(k),setTimeout
+    });
+    return mod.exports;
+  }
+  const cli = load('cli',{'node:child_process':cp});
+  const gemini = load('gemini',{'./cli':cli,'./util':require('../src/providers/util')});
+  const settings={mode:'cli',brainDir:__dirname};
+  cli.setCliEnabled(false,true);
+  const result=await gemini.fetch(settings);
+  assert.deepEqual(Array.from(result.meters,m=>m.pct),[0,72]);
+  assert.deepEqual(calls,[['agy','usage','--json']]);
+  await assert.rejects(cli.runCli('gh',[]),{code:'CLI_DISABLED'});
+  await assert.rejects(cli.runCli('agy',['other']),{code:'CLI_DISABLED'});
+  await gemini.fetch(settings);
+  assert.equal(calls.length,1);
+  cli.setCliEnabled(false,false);
+  const fallback=await gemini.fetch(settings);
+  assert.ok(fallback.meters.every(m=>m.pct===null));
+  assert.match(fallback.note,/ปิด/);
+  cli.setCliEnabled(false,true);
+  proc.env.CAPY_NO_CLI_AUTO='1';
+  await gemini.fetch(settings,{}, {manual:true});
+  assert.equal(calls.length,1);
+});

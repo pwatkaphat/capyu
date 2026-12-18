@@ -369,7 +369,7 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
   state[inst.id] = pending;
   push();
   try {
-    const data = await providers.withDeadline(p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {}), 120000);
+    const data = await providers.withDeadline(p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {}, { manual }), 120000);
     if (state[inst.id] !== pending) return;
     backoffUntil.delete(inst.id);
     state[inst.id] = { loading: false, data, error: null, hint: null, updatedAt: Date.now() };
@@ -507,8 +507,10 @@ const invoke = {
     Object.assign(config, Insights.options(prefs));
     if (typeof prefs.allowCli === 'boolean') {
       config.allowCli = prefs.allowCli;
-      setCliEnabled(config.allowCli);
+      config.allowGeminiUsage = false;
     }
+    if (config.allowCli === false && typeof prefs.allowGeminiUsage === 'boolean') config.allowGeminiUsage = prefs.allowGeminiUsage;
+    setCliEnabled(config.allowCli, config.allowGeminiUsage);
     if (prefs.refreshFastMinutes !== undefined) config.refreshFastMinutes = Math.max(1, Number(prefs.refreshFastMinutes) || 1);
     if (prefs.refreshSlowMinutes !== undefined) config.refreshSlowMinutes = Math.max(1, Number(prefs.refreshSlowMinutes) || 10);
     if (prefs.notifyRemain !== undefined) { config.notifyRemain = parseRemainTiers(prefs.notifyRemain); alerts.clear(); }
@@ -550,6 +552,7 @@ const menu = {
   'resetbar': () => { delete config.barLeft; saveConfig(config); pushCfg(); hostOp('bar', { reset: true }); },
   'autostart': v => { HELLO.autoStart = !!v; sendAll('config', publicConfig()); },
   'showpet': v => { config.showPet = !!v; saveConfig(config); pushCfg(); sendAll('config', publicConfig()); },
+  'pet-size': v => { if ([80,112,144].includes(v)) { config.petSize = v; saveConfig(config); sendAll('config', publicConfig()); } },
   'pet-moved': v => { if (Array.isArray(v)) { config.petX = Math.round(v[0]); config.petY = Math.round(v[1]); saveConfig(config); pushCfg(); } },
   'bar-moved': left => { config.barLeft = Math.max(0, Math.round(left)); saveConfig(config); pushCfg(); },
 };
@@ -576,7 +579,7 @@ async function boot() {
   migrateLegacyData();
   log('boot hello', up());
   config = loadConfig();
-  setCliEnabled(config.allowCli);
+  setCliEnabled(config.allowCli, config.allowGeminiUsage);
   billingAlerts = loadBillingAlerts();
   loadStateCache();
   const firstRun = !fs.existsSync(CONFIG_FILE());

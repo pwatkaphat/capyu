@@ -179,7 +179,7 @@ namespace CapyU
             bar.OnMoved = OnBarMoved;
             popup.Size = new Size((int)(340 * popup.UiScale), (int)(580 * popup.UiScale));
             bar.Size = new Size(barWidthPx, (int)(38 * bar.UiScale));
-            pet.Size = new Size((int)(240 * pet.UiScale), (int)(210 * pet.UiScale));
+            pet.Size = new Size((int)(240 * pet.UiScale), (int)(250 * pet.UiScale));
             IntPtr h1 = popup.Handle, h2 = bar.Handle, h3 = pet.Handle;   // force handles so BeginInvoke works before first Show
 
             BuildTray();
@@ -338,6 +338,7 @@ namespace CapyU
             { "log",    new[] { "เปิดไฟล์ log", "Open log file", "打开日志文件" } },
             { "auto",   new[] { "เปิดพร้อม Windows", "Start with Windows", "开机自启" } },
             { "reset",  new[] { "รีเซ็ตตำแหน่งแถบ", "Reset strip position", "重置状态条位置" } },
+            { "ask", new[] { "ถาม Capy", "Ask Capy", "问问 Capy" } },
             { "showpet", new[] { "แสดงตัว Capy บนหน้าจอ", "Show Capy pet", "显示 Capy 宠物" } },
             { "hidepet", new[] { "ซ่อนตัว Capy", "Hide Capy", "隐藏 Capy" } },
             { "quit",   new[] { "ออก", "Quit", "退出" } },
@@ -477,6 +478,11 @@ namespace CapyU
             petMenu = new ContextMenuStrip();
             petMenu.Items.Add(Item("open", delegate { TogglePopup(true, pet.Bounds); }));
             petMenu.Items.Add(Item("refresh", delegate { Menu("refresh", null); }));
+            petMenu.Items.Add(Item("ask", delegate { TogglePopup(true, pet.Bounds); popup.Post("{\"ch\":\"ask\"}"); }));
+            foreach (int size in new[] { 80, 112, 144 }) {
+                int pixels = size;
+                petMenu.Items.Add(new ToolStripMenuItem("Capy  " + pixels + " px", null, delegate { Menu("pet-size", pixels); }));
+            }
             petMenu.Items.Add(Item("hidepet", delegate { showPet = false; miShowPet.Checked = false; ApplyPet(); Menu("showpet", false); }));
             petMenu.Items.Add(new ToolStripSeparator());
             petMenu.Items.Add(Item("quit", delegate { Quit(); }));
