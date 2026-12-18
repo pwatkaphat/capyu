@@ -2,9 +2,9 @@
 const c = require('../src/providers').catalog();
 const pkg = require('../package.json');
 const now = Date.now(), h = 3600e3;
-const iso = x => new Date(now + x).toISOString();
+const iso = x => '@@' + x + '@@';        // resolved at page load so reset times are always in the future
 const config = {
-  refreshFastMinutes: 1, refreshSlowMinutes: 10, notifyRemain: [30, 20, 10, 5, 3, 1], notifyBillingDays: [5, 3, 1], pinned: false, autoStart: true, showBar: true,
+  lang: 'auto', langResolved: 'th', refreshFastMinutes: 1, refreshSlowMinutes: 10, notifyRemain: [30, 20, 10, 5, 3, 1], notifyBillingDays: [5, 3, 1], pinned: false, autoStart: true, showBar: true,
   providers: [
     { id: 'claude-1', type: 'claude', enabled: true, settings: { billingDate: '25', billingAmount: '$100' }, secretsSet: {} },
     { id: 'chatgpt-1', type: 'chatgpt', enabled: true, settings: {}, secretsSet: {} },
@@ -26,13 +26,16 @@ const state = {
   'github-1': { data: { meters: [{ label: 'Actions minutes', pct: 15, detail: '312 / 2,000 นาที', resetsAt: iso(12 * 24 * h) }] }, updatedAt: now },
   'supabase-1': { error: 'HTTP 401: Unauthorized', hint: 'ตรวจว่า token เป็นของบัญชีเจ้าของโปรเจกต์', updatedAt: now },
 };
-const js = `const P = Number(new URLSearchParams(location.search).get('p') || 76);
+const js = `const __now = Date.now(), __iso = x => new Date(__now + x).toISOString();
+const P = Number(new URLSearchParams(location.search).get('p') || 76);
 const VIEW = new URLSearchParams(location.search).get('v');
+const LANG = new URLSearchParams(location.search).get('l') || 'th';
 window.capy = {
-  init: async () => ({ catalog: ${JSON.stringify(c)}, config: ${JSON.stringify(config)}, state: ${JSON.stringify(state).replace('"__P__"', 'P')}, icons: {}, version: ${JSON.stringify(pkg.version)} }),
+  init: async () => ({ catalog: ${JSON.stringify(c)}, config: Object.assign(${JSON.stringify(config)}, { langResolved: LANG }), state: ${JSON.stringify(state).replace('"__P__"', 'P').replace(/"@@(.*?)@@"/g, '__iso($1)')}, icons: {}, version: ${JSON.stringify(pkg.version)} }),
   detectProviders: async () => ({ config: ${JSON.stringify(config)}, added: [] }),
   refresh: async () => ({}), saveProvider: async () => (${JSON.stringify(config)}), removeProvider: async () => (${JSON.stringify(config)}), moveProvider: async () => (${JSON.stringify(config)}),
   savePrefs: async () => (${JSON.stringify(config)}), onState: () => {}, onIcons: () => {}, onConfig: () => {},
+  forecast: async () => ({ asOf: '2026-12', now: __now, items: [], totals: {} }), petClick() {}, petMenu() {}, petMove() {}, petDrop() {},
   pickIcon: async () => ({}), resetIcon: async () => ({}),
   barSize: () => {}, barClick: () => {}, barMenu: () => {}, openLog: () => {}, testNotify: () => {},
   hide: () => {}, quit: () => {}, openUrl: () => {},
@@ -46,3 +49,11 @@ if (VIEW) setTimeout(() => {
 `;
 require('fs').writeFileSync(require('path').join(__dirname, 'preview', 'mock.js'), js);
 console.log('mock ok');
+
+// preview/index.html = the real popup page, with mock.js first and paths pointing at src/renderer
+const fs = require('fs'), path = require('path');
+let html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*/, '')
+  .replace(/(href|src)="(?!http|\.\.)([^"]+)"/g, '$1="../../src/renderer/$2"')
+  .replace('<script src="../../src/renderer/i18n.js">', '<script src="mock.js"></script>\n  <script src="../../src/renderer/i18n.js">');
+fs.writeFileSync(path.join(__dirname, 'preview', 'index.html'), html);

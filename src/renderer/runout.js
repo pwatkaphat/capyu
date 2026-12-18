@@ -37,17 +37,21 @@
     const frac = (W - rem) / W, el = W - rem;
     if (m.pct <= 0.5) return { ...out, state: 'idle', projPct: 0 };
     if (frac < MIN_FRAC) return { ...out, state: 'early' };
-    const rate = m.pct / el;                                  // % per ms
+    const avgRate = m.pct / el;                               // % per ms over the whole cycle so far
+    let rate = avgRate, recent = false;
+    const rr = m.rate;                                        // optional recent rate from the core (fresh only: cached data can be 24 h old)
+    if (rr && isFinite(rr.perHour) && rr.spanMs >= 20 * 60e3 && now - rr.at < 15 * 60e3) { rate = 0.5 * avgRate + 0.5 * (rr.perHour / H); recent = true; }
+    if (rate <= 0) return { ...out, state: 'safe', projPct: Math.round(m.pct), rough: frac < LOW_FRAC, recent };
     const eta = now + (100 - m.pct) / rate;
-    const projPct = Math.min(999, Math.round(m.pct / frac));
-    const rough = frac < LOW_FRAC;
-    return eta < end ? { ...out, state: 'runout', runOutAt: eta, projPct, rough } : { ...out, state: 'safe', projPct, rough };
+    const projPct = Math.min(999, Math.round(m.pct + rate * rem));
+    const rough = frac < LOW_FRAC && !recent;
+    return eta < end ? { ...out, state: 'runout', runOutAt: eta, projPct, rough, recent } : { ...out, state: 'safe', projPct, rough, recent };
   }
 
   const S = {
-    th: { full: 'เต็มแล้ว', runout: 'คาดว่าหมด {when}', runoutBefore: 'คาดว่าหมด {when} — ก่อนรีเซ็ต {gap}', safe: 'ใช้ได้ถึงรีเซ็ต (คาดจบ ~{p}%)', idle: 'ยังไม่ได้ใช้ในรอบนี้', reset: 'รีเซ็ต {when}', in: 'ใน', today: 'วันนี้', tomorrow: 'พรุ่งนี้', h: 'ชม.', mn: 'น.', d: 'วัน', soon: 'อีกไม่นาน', early: 'เพิ่งเริ่มรอบ — ยังประเมินไม่ได้', rough: '≈', ago: 'ก่อนรีเซ็ต' },
-    en: { full: 'Used up', runout: 'Likely runs out {when}', runoutBefore: 'Likely runs out {when} — {gap} before reset', safe: 'Should last until reset (≈{p}% by then)', idle: 'Not used yet this cycle', reset: 'Resets {when}', in: 'in', today: 'today', tomorrow: 'tomorrow', h: 'h', mn: 'm', d: 'd', soon: 'very soon', early: 'Cycle just started — too early to tell', rough: '≈', ago: 'before reset' },
-    zh: { full: '已用完', runout: '预计 {when} 用完', runoutBefore: '预计 {when} 用完 — 比重置早 {gap}', safe: '可撑到重置（届时约 {p}%）', idle: '本周期尚未使用', reset: '{when} 重置', in: '', today: '今天', tomorrow: '明天', h: '小时', mn: '分', d: '天', soon: '马上', early: '周期刚开始 — 暂时无法估算', rough: '≈', ago: '重置前' },
+    th: { full: 'เต็มแล้ว', runout: 'คาดว่าหมด {when}', runoutBefore: 'คาดว่าหมด {when} — ก่อนรีเซ็ต {gap}', safe: 'ใช้ได้ถึงรีเซ็ต (คาดจบ ~{p}%)', idle: 'ยังไม่ได้ใช้ในรอบนี้', brief: 'จะหมดใน {left}', reset: 'รีเซ็ต {when}', in: 'ใน', today: 'วันนี้', tomorrow: 'พรุ่งนี้', h: 'ชม.', mn: 'น.', d: 'วัน', soon: 'อีกไม่นาน', early: 'เพิ่งเริ่มรอบ — ยังประเมินไม่ได้', rough: '≈', ago: 'ก่อนรีเซ็ต' },
+    en: { full: 'Used up', runout: 'Likely runs out {when}', runoutBefore: 'Likely runs out {when} — {gap} before reset', safe: 'Should last until reset (≈{p}% by then)', idle: 'Not used yet this cycle', brief: 'runs out in {left}', reset: 'Resets {when}', in: 'in', today: 'today', tomorrow: 'tomorrow', h: 'h', mn: 'm', d: 'd', soon: 'very soon', early: 'Cycle just started — too early to tell', rough: '≈', ago: 'before reset' },
+    zh: { full: '已用完', runout: '预计 {when} 用完', runoutBefore: '预计 {when} 用完 — 比重置早 {gap}', safe: '可撑到重置（届时约 {p}%）', idle: '本周期尚未使用', brief: '约 {left} 后用完', reset: '{when} 重置', in: '', today: '今天', tomorrow: '明天', h: '小时', mn: '分', d: '天', soon: '马上', early: '周期刚开始 — 暂时无法估算', rough: '≈', ago: '重置前' },
   };
   const L = l => (S[l] ? l : 'th');
   const LOC = { th: 'th-TH', en: 'en-US', zh: 'zh-CN' };
@@ -75,17 +79,18 @@
   function describe(l, m, now = Date.now()) {
     const a = analyze(m, now); if (!a) return null;
     const t = S[L(l)];
-    const reset = a.resetAt ? fmt(t.reset, { when: when(l, a.resetAt, now) }) : '';
-    if (a.state === 'full') return { reset, risk: t.full, level: 'bad', a };
+    const short = a.resetAt ? when(l, a.resetAt, now) : '';
+    const reset = a.resetAt ? fmt(t.reset, { when: short }) : '';
+    if (a.state === 'full') return { reset, short, risk: t.full, level: 'bad', a };
     if (a.state === 'runout') {
       const w = (a.rough ? t.rough : '') + when(l, a.runOutAt, now) + ' (' + leftTxt(l, a.runOutAt - now) + ')';
       const gap = dur(l, a.resetAt - a.runOutAt);
-      return { reset, risk: fmt(t.runoutBefore, { when: w, gap }), level: 'bad', a };
+      return { reset, short, risk: fmt(t.runoutBefore, { when: w, gap }), level: 'bad', a };
     }
-    if (a.state === 'safe') return { reset, risk: fmt(t.safe, { p: a.projPct }), level: a.projPct >= 85 ? 'warn' : 'ok', a };
-    if (a.state === 'idle') return { reset, risk: t.idle, level: 'ok', a };
-    if (a.state === 'early') return { reset, risk: t.early, level: 'ok', a };
-    return { reset, risk: '', level: 'ok', a };
+    if (a.state === 'safe') return { reset, short, risk: fmt(t.safe, { p: a.projPct }), level: a.projPct >= 85 ? 'warn' : 'ok', a };
+    if (a.state === 'idle') return { reset, short, risk: t.idle, level: 'ok', a };
+    if (a.state === 'early') return { reset, short, risk: t.early, level: 'ok', a };
+    return { reset, short, risk: '', level: 'ok', a };
   }
 
   // The most urgent meter across all enabled cards: runs out soonest before its reset (or already full).
@@ -100,7 +105,8 @@
     }
     if (!best) return null;
     const d = describe(l, best.m, now);
-    return { who: best.who, label: best.label, risk: d.risk, reset: d.reset, runOutAt: best.at, full: best.a.state === 'full' };
+    const t = S[L(l)], brief = best.a.state === 'full' ? t.full : fmt(t.brief, { left: dur(l, Math.max(0, best.at - now)) });
+    return { who: best.who, label: best.label, risk: d.risk, brief, short: d.short, reset: d.reset, runOutAt: best.at, full: best.a.state === 'full' };
   }
 
   const api = { analyze, describe, worst, when, dur, windowMs };

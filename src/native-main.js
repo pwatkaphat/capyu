@@ -8,7 +8,8 @@ const os = require('os');
 const crypto = require('crypto');
 const providers = require('./providers');
 const I18N = require('./renderer/i18n.js');
-const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, createAlertTracker, createBillingTracker } = require('./alerts');
+const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, createAlertTracker, createBillingTracker, createRunoutTracker } = require('./alerts');
+const RO = require('./renderer/runout.js');
 
 const VERSION = (() => { try { return require('../package.json').version; } catch { return '0.0.0'; } })();
 const FAST_TYPES = new Set(['claude', 'chatgpt', 'gemini', 'openrouter', 'deepseek']);
@@ -98,6 +99,7 @@ function loadConfig() {
 function saveConfig(c) { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(CONFIG_FILE(), JSON.stringify(c, null, 2)); }
 
 const alerts = createAlertTracker();
+const runoutAlerts = createRunoutTracker();
 let billingAlerts = createBillingTracker();
 function loadBillingAlerts() { try { return createBillingTracker(JSON.parse(fs.readFileSync(ALERTS_FILE(), 'utf8'))); } catch { return createBillingTracker(); } }
 function saveBillingAlerts() { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(ALERTS_FILE(), JSON.stringify(billingAlerts.snapshot())); } catch {} }
@@ -223,9 +225,11 @@ function loadStateCache() {
 // ---------- usage history (powers the plan forecast; numbers only) ----------
 const forecast = require('./forecast');
 const HIST_FILE = () => path.join(DATA, 'usage-history.json');
+const rates = forecast.createRateTracker();
 let history = null, histTimer = null;
 function loadHistory() { if (!history) history = forecast.load(HIST_FILE()); return history; }
 function recordHistory(inst, data) {
+  try { forecast.annotateRates(rates, inst, data, Date.now()); } catch (e) { log('rates', e.message); }
   try { forecast.record(loadHistory(), inst, data, Date.now()); } catch (e) { log('history', e.message); }
   if (histTimer) return;
   histTimer = setTimeout(() => { histTimer = null; try { fs.mkdirSync(DATA, { recursive: true }); forecast.save(HIST_FILE(), history); } catch {} }, 120000);
@@ -263,6 +267,17 @@ function checkAlerts(inst, data) {
       : hit.tier <= 10 ? `⚠ CapyU · ${titleOf(inst)} ใกล้หมดแล้ว!` : `CapyU · ${titleOf(inst)} เหลือ ≤ ${hit.tier}%`;
     notify(title, `${m.label}: เหลือ ${hit.rem}% (ใช้ไป ${hit.used}%)${m.detail ? ` · ${m.detail}` : ''}`, hit.tier <= 5);
     log('alert', inst.type, inst.id, `${m.label} remain=${hit.rem}% (tier<=${hit.tier}%)`);
+  }
+}
+function checkRunout(inst, data) {
+  if (config.notifyRunout === false) return;
+  const now = Date.now();
+  for (const m of data?.meters || []) {
+    const hit = runoutAlerts.check(`${inst.id}|${m.label}`, RO.analyze(m, now), now);
+    if (!hit) continue;
+    const L = lang(), d = RO.describe(L, m, now);
+    notify(`⏳ CapyU · ${titleOf(inst)} จะหมดก่อนรีเซ็ต!`, `${m.label}: ${d.risk}${d.reset ? ' · ' + d.reset : ''}`, true);
+    log('runout-alert', inst.type, inst.id, `${m.label} lead=${Math.round(hit.leadMs / 60000)}m gap=${Math.round(hit.gapMs / 60000)}m`);
   }
 }
 function checkBillingAlert(inst, data) {
@@ -330,9 +345,10 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
     backoffUntil.delete(inst.id);
     state[inst.id] = { loading: false, data, error: null, hint: null, updatedAt: Date.now() };
     log('ok', inst.type, inst.id, `took=${Date.now() - t0}ms`, (data.meters || []).map(m => `${m.label}=${m.pct == null ? (m.detail || '-') : Math.round(m.pct)}`).join(' | '));
+    recordHistory(inst, data);          // first: attaches the recent burn rate (m.rate) that the run-out alert uses
     checkAlerts(inst, data);
+    checkRunout(inst, data);
     checkBillingAlert(inst, data);
-    recordHistory(inst, data);
     saveStateCacheSoon();
   } catch (e) {
     if (e.status === 429 || /Rate Limit|429/i.test(e.message || '')) backoffUntil.set(inst.id, Date.now() + 3 * 60 * 1000);
@@ -461,6 +477,8 @@ const invoke = {
     if (prefs.pinned !== undefined) config.pinned = !!prefs.pinned;
     if (prefs.autoStart !== undefined) { HELLO.autoStart = !!prefs.autoStart; hostOp('autostart', { on: HELLO.autoStart }); }
     if (prefs.showBar !== undefined) config.showBar = !!prefs.showBar;
+    if (Array.isArray(prefs.collapsedCards)) config.collapsedCards = prefs.collapsedCards.filter(x => typeof x === 'string').slice(0, 100);
+    if (prefs.notifyRunout !== undefined) config.notifyRunout = !!prefs.notifyRunout;
     if (prefs.showPet !== undefined) config.showPet = !!prefs.showPet;
     if (prefs.lang !== undefined) { config.lang = ['auto', 'th', 'en', 'zh'].includes(prefs.lang) ? prefs.lang : 'auto'; lastTray = ''; updateTray(); }
     if (prefs.resetBar) delete config.barLeft;
@@ -477,6 +495,7 @@ const send = {
     const parts = [];
     if (tiers.length) parts.push(`โควตาเหลือ ${tiers.map(t => t + '%').join(', ')}`);
     if (bDays.length) parts.push(`ก่อนวันชำระ ${bDays.join(', ')} วัน`);
+    if (config.notifyRunout !== false) parts.push('คาดว่าจะหมดก่อนรีเซ็ต');
     notify('CapyU · ทดสอบการแจ้งเตือน', parts.length ? `แจ้งเตือนเมื่อ: ${parts.join(' | ')}` : 'ตอนนี้ปิดการแจ้งเตือนไว้ทั้งหมด');
   },
   'open-log': () => hostOp('open', { target: LOG_FILE() }),

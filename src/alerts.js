@@ -160,6 +160,25 @@ function createBillingTracker(initialState = {}) {
   return { check, snapshot, clear };
 }
 
+// "Will run out before it resets" alert. Takes an analysis from renderer/runout.js (pure) so this stays dependency-free.
+// Fires at most once per meter per quota cycle, and only when it is actionable: a non-rough projection, the run-out is
+// within LEAD_MAX, and it happens at least GAP_MIN before the reset (otherwise you would just wait it out).
+const RUNOUT_LEAD_MAX = 60 * 60e3, RUNOUT_GAP_MIN = 10 * 60e3, RUNOUT_BUCKET = 15 * 60e3;
+function createRunoutTracker() {
+  const fired = new Map(); // key -> cycle bucket already notified
+  function check(key, a, now = Date.now()) {
+    if (!a || a.state !== 'runout' || a.rough || !isFinite(a.runOutAt) || !isFinite(a.resetAt)) return null;
+    const lead = a.runOutAt - now, gap = a.resetAt - a.runOutAt;
+    if (lead < 0 || lead > RUNOUT_LEAD_MAX || gap < RUNOUT_GAP_MIN) return null;
+    const cycle = Math.round(a.resetAt / RUNOUT_BUCKET);
+    if (fired.get(key) === cycle) return null;
+    fired.set(key, cycle);
+    if (fired.size > 500) fired.delete(fired.keys().next().value);
+    return { leadMs: lead, gapMs: gap, runOutAt: a.runOutAt, resetAt: a.resetAt };
+  }
+  return { check, clear: () => fired.clear() };
+}
+
 module.exports = {
   DEFAULT_REMAIN_TIERS,
   DEFAULT_BILLING_DAYS,
@@ -168,4 +187,5 @@ module.exports = {
   resolveNextBillingDate,
   createAlertTracker,
   createBillingTracker,
+  createRunoutTracker,
 };

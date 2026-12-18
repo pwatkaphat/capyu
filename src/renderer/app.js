@@ -72,11 +72,8 @@ function billingHtml(inst, data) {
 }
 const colorFor = p => (p >= 90 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
 
-function runoutHtml(m) {
-  const d = window.RO && window.RO.describe(config.langResolved || 'th', m);
-  if (!d || (!d.risk && !d.reset)) return '';
-  return `<div class="ro ${d.level}"><span>${esc(d.risk)}</span><span>${esc(d.reset)}</span></div>`;
-}
+function runoutDesc(m) { return window.RO ? window.RO.describe(config.langResolved || 'th', m) : null; }
+function runoutHtml(d) { return d && d.risk ? `<div class="ro ${d.level}">${esc(d.risk)}</div>` : ''; }
 function runoutPanel() {
   const l = config.langResolved || 'th';
   const rows = [];
@@ -134,7 +131,7 @@ function bubble() {
   else if (!o.any && !o.anyData && o.errors) t = 'ยังดึงข้อมูลไม่ได้ ดูวิธีแก้ในการ์ดด้านล่าง';
   else if (!o.any && o.anyData) t = 'อัปเดตยอดเรียบร้อย ดูรายละเอียดด้านล่าง';
   else if (!o.any) t = 'กำลังไปดูตัวเลขให้…';
-  else if (window.RO && (w = window.RO.worst(config.langResolved || 'th', config.providers.filter(p => p.enabled).map(inst => ({ who: titleOf(inst), meters: state[inst.id]?.data?.meters || [] }))))) t = `${w.who} · ${w.label}: ${w.risk}${w.reset ? ' · ' + w.reset : ''}`;
+  else if (window.RO && (w = window.RO.worst(config.langResolved || 'th', config.providers.filter(p => p.enabled).map(inst => ({ who: titleOf(inst), meters: state[inst.id]?.data?.meters || [] }))))) t = `${w.who} · ${w.label}: ${w.brief}${w.reset ? ' · ' + w.reset : ''}`;
   else if (o.max >= 90) t = `ใกล้เต็มแล้ว!! ${Math.round(o.max)}% — ${o.who}`;
   else if (o.max >= 60) t = `เริ่มเยอะแล้วนะ ${Math.round(o.max)}% — ${o.who}`;
   else t = `สบาย ๆ สูงสุดแค่ ${Math.round(o.max)}% — ${o.who}`;
@@ -154,27 +151,33 @@ function renderMain() {
     const cardMax = Math.max(-1, ...(st.data?.meters || []).map(m => (m.pct == null ? -1 : m.pct)));
     const cls = ['card', cardMax >= 90 ? 'is-bad' : '', st.error && !st.data ? 'is-err' : ''].filter(Boolean).join(' ');
     let body = '';
-    if (st.data) {
-      body = st.data.meters.map(m => `
+    const folded = (config.collapsedCards || []).includes(inst.id);
+    if (folded && st.data) {
+      const ms = st.data.meters || [], hot = ms.filter(m => m.pct != null).sort((a, b) => b.pct - a.pct)[0];
+      const w = window.RO && window.RO.worst(config.langResolved || 'th', [{ who: '', meters: ms }]);
+      body = `<div class="fold-sum"><span style="color:${hot ? colorFor(hot.pct) : 'var(--muted)'}">${hot ? displayPercent(hot.pct) + '%' : ''}</span><span>${esc(w ? w.brief + (w.reset ? ' · ' + w.reset : '') : (hot ? hot.label : ''))}</span></div>`;
+    } else if (st.data) {
+      body = st.data.meters.map(m => { const ro = runoutDesc(m); return `
         <div class="meter">
           <div class="meter-row"><span class="lbl">${esc(m.label)}</span><span class="pct" style="color:${m.pct == null ? 'var(--muted)' : colorFor(m.pct)}">${m.pct == null ? '' : displayPercent(m.pct) + '%'}</span></div>
           ${m.pct == null ? '' : bar(m.pct)}
           <div class="sub"><span>${esc(m.detail || '')}</span><span>${esc(m.nextDropAt
             ? `ยอดลด ${new Date(m.nextDropAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-            : countdown(m.resetsAt))}</span></div>
-          ${runoutHtml(m)}
-        </div>`).join('');
+            : countdown(m.resetsAt))}${ro && ro.short && !m.nextDropAt ? `<i class="abs"> · ${esc(ro.short)}</i>` : ''}</span></div>
+          ${runoutHtml(ro)}
+        </div>`; }).join('');
       if (st.data.note) body += `<div class="note">${esc(st.data.note)}</div>`;
     }
     if (st.error) body += `<div class="err">⚠ ${esc(st.error)}</div>${st.hint ? `<div class="err-hint">${linkify(esc(st.hint))}</div>` : ''}`;
     if (!st.data && !st.error) body = `<div class="loading"><span class="spin">◐</span> กำลังโหลด…</div>`;
-    body += billingHtml(inst, st.data);
+    if (!folded) body += billingHtml(inst, st.data);
     return `
       <div class="${cls}" style="--svc:${t.color}">
         <div class="card-head">
           ${glyphHtml(inst)}
           <div class="name">${esc(titleOf(inst))}</div>
           ${st.data?.plan ? `<span class="plan">${esc(st.data.plan)}</span>` : ''}
+          <button class="mini fold" data-collapse="${inst.id}" title="${folded ? 'ขยายการ์ด' : 'พับการ์ด'}">${folded ? '▸' : '▾'}</button>
           <button class="mini" data-quickedit="${inst.id}" title="ตั้งค่าการ์ดนี้">✎</button>
           <button class="mini" data-refresh="${inst.id}" title="รีเฟรชอันนี้">${st.loading ? '<span class="spin">⟳</span>' : '⟳'}</button>
         </div>
@@ -271,6 +274,7 @@ function renderSettings() {
     <div class="pref"><span>เปิดพร้อม Windows</span><input type="checkbox" class="px-check" id="pref-auto" ${config.autoStart ? 'checked' : ''}></div>
     <div class="pref"><span>ปักหมุด (ไม่ซ่อนเมื่อคลิกที่อื่น · ลากหัวเพื่อย้าย)</span><input type="checkbox" class="px-check" id="pref-pin" ${config.pinned ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงแถบบน Taskbar (ลาก ⋮ เลื่อน · คลิกขวาเปิดเมนู)</span><input type="checkbox" class="px-check" id="pref-bar" ${config.showBar !== false ? 'checked' : ''}></div>
+    <div class="pref"><span>เตือนเมื่อคาดว่าจะหมดก่อนรีเซ็ต</span><input type="checkbox" class="px-check" id="pref-runout" ${config.notifyRunout !== false ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงตัว Capy (pet) บนหน้าจอ (คลิก = เปิด · ลากย้าย · คลิกขวา = เมนู)</span><input type="checkbox" class="px-check" id="pref-pet" ${config.showPet !== false ? 'checked' : ''}></div>
     <div class="btn-wrap">
       <button class="small-btn" id="pref-testnotify">ทดสอบแจ้งเตือน</button>
@@ -319,6 +323,13 @@ document.addEventListener('click', async e => {
   if (b.id === 'btn-settings') { clearConfirm(); view = view === 'main' ? 'settings' : 'main'; return render(); }
   if (b.id === 'btn-pin') { config = await capy.savePrefs({ pinned: !config.pinned }); return render(); }
   if (d.url) return capy.openUrl(d.url);
+  if (d.collapse) {
+    const set = new Set(config.collapsedCards || []);
+    set.has(d.collapse) ? set.delete(d.collapse) : set.add(d.collapse);
+    config.collapsedCards = [...set]; render();                      // optimistic; the core persists it
+    capy.savePrefs({ collapsedCards: config.collapsedCards }).then(c => { if (c) config.collapsedCards = c.collapsedCards || config.collapsedCards; });
+    return;
+  }
   if (d.refresh) return capy.refresh(d.refresh);
   if (d.pickicon) {
     icons = await capy.pickIcon(d.pickicon);
@@ -403,6 +414,7 @@ document.addEventListener('click', async e => {
   }
   if (b.id === 'pref-auto') { config = await capy.savePrefs({ autoStart: b.checked }); return; }
   if (b.id === 'pref-pin') { config = await capy.savePrefs({ pinned: b.checked }); return render(); }
+  if (b.id === 'pref-runout') { config = await capy.savePrefs({ notifyRunout: b.checked }); return; }
   if (b.id === 'pref-pet') { config = await capy.savePrefs({ showPet: b.checked }); return; }
   if (b.id === 'pref-bar') { config = await capy.savePrefs({ showBar: b.checked }); return; }
   if (b.id === 'pref-testnotify') { capy.testNotify?.(); return; }

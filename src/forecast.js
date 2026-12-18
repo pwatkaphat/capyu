@@ -85,6 +85,40 @@ function record(history, inst, data, now = Date.now()) {
   }
 }
 
+
+// ---------- recent burn rate (in memory only; makes the run-out ETA follow what you are doing NOW) ----------
+// Keeps (time, pct) samples per meter for the current quota cycle. pct is integer-quantised, so a rate is only reported once the
+// samples span >= MIN_SPAN; per-minute deltas would be noise. Ring resets when the cycle changes or pct drops.
+const RATE_KEEP = 3 * 3600e3, RATE_LOOK = 60 * 60e3, MIN_SPAN = 20 * 60e3;
+function createRateTracker() {
+  const rings = new Map();
+  return {
+    observe(key, pct, resetsAt, now = Date.now()) {
+      if (pct == null || !isFinite(pct)) { rings.delete(key); return null; }
+      const endMs = resetsAt ? Date.parse(resetsAt) : NaN, b = isFinite(endMs) ? Math.round(endMs / BUCKET) : 0;
+      let r = rings.get(key);
+      const last = r && r.s[r.s.length - 1];
+      if (!r || (last && (last.b !== b || pct < last.pct - 0.5))) { r = { s: [] }; rings.set(key, r); }
+      r.s.push({ t: now, pct, b });
+      while (r.s.length && now - r.s[0].t > RATE_KEEP) r.s.shift();
+      if (r.s.length > 240) r.s.splice(0, r.s.length - 240);
+      const from = r.s.find(x => now - x.t <= RATE_LOOK) || r.s[0];
+      const span = now - from.t;
+      if (span < MIN_SPAN) return null;
+      return { perHour: Math.max(0, (pct - from.pct) / span * 3600e3), spanMs: span, at: now };
+    },
+    clear() { rings.clear(); },
+  };
+}
+// Sets m.rate on every meter of a fresh result (mutates `data`, which is what the UI receives).
+function annotateRates(tracker, inst, data, now = Date.now()) {
+  if (!data || !Array.isArray(data.meters)) return;
+  for (const m of data.meters) {
+    const r = tracker.observe(inst.id + '|' + mkey(m), m.pct, m.resetsAt, now);
+    if (r) m.rate = r; else delete m.rate;
+  }
+}
+
 // ---------- helpers ----------
 const roles = {
   weekly: m => m.key === 'seven_day' || (/สัปดาห์|weekly|รอบยาว/i.test(m.label || '') && !/opus|sonnet|แอปอื่น|other|code review/i.test(m.label || '')),
@@ -256,4 +290,4 @@ function save(file, history) {
 }
 function forget(history, instId) { if (history.inst) delete history.inst[instId]; }
 
-module.exports = { record, estimateAll, load, save, forget, detectTier, ladderFor, LADDERS, PRICES_ASOF };
+module.exports = { createRateTracker, annotateRates, record, estimateAll, load, save, forget, detectTier, ladderFor, LADDERS, PRICES_ASOF };

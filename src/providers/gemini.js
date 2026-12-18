@@ -201,6 +201,19 @@ function formatIneligible(ineligible) {
   );
 }
 
+// The Cloud Monitoring + Service Usage reads cost 3 round trips and only change slowly, while the 1-minute AI tick only needs the
+// local CLI quota. Cache a SUCCESSFUL read for 10 min; drop it when the PT day rolls over (the "today" meter would be stale),
+// or when the project / daily limit settings change. Failures are never cached.
+const GCP_TTL = 10 * 60e3;
+async function cachedGcp(cache, now, sig, loader) {
+  const day = pacificDayWindow(new Date(now)).startMs;
+  const c = cache.gcpData;
+  if (c && c.day === day && c.sig === sig && now - c.at < GCP_TTL) return c.data;
+  const data = await loader();
+  if (data) cache.gcpData = { at: now, day, sig, data };
+  return data;
+}
+
 async function fetchGeminiApiFromGcp(token, envProject, settings, cache) {
   const headers = { Authorization: `Bearer ${token}` };
   let projId = envProject || cache.gcpProj;
@@ -307,6 +320,7 @@ async function fetchGeminiApiFromGcp(token, envProject, settings, cache) {
 
 module.exports = {
   type: 'gemini',
+  _cachedGcp: cachedGcp,   // exported for unit tests only
   name: 'Gemini',
   color: '#4f8cf7',
   glyph: 'g',
@@ -404,7 +418,7 @@ module.exports = {
 
     // Step 2: Official GCP Cloud Monitoring + Service Usage for Gemini API
     let apiData = null;
-    try { apiData = await fetchGeminiApiFromGcp(token, envProject, settings, cache); } catch {}
+    try { apiData = await cachedGcp(cache, Date.now(), `${envProject || ''}|${settings.dailyLimit || ''}`, () => fetchGeminiApiFromGcp(token, envProject, settings, cache)); } catch {}
 
     // Combine local Antigravity CLI coding usage + Gemini API when in auto mode
     if (cliUsage) {

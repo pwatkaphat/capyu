@@ -335,6 +335,75 @@ routes = [
     fail++;
   }
 
+  // Recent-rate tracker + run-out alert dedup
+  try {
+    const F2 = require('../src/forecast'), A2 = require('../src/alerts'), RO2 = require('../src/renderer/runout.js');
+    const T0 = Date.parse('2026-12-18T10:00:00Z'), M = 60e3, H2 = 3600e3, endIso = new Date(T0 + 3 * H2).toISOString();
+    const tr = F2.createRateTracker();
+    assert.strictEqual(tr.observe('a', 10, endIso, T0), null);                      // one sample: no rate
+    assert.strictEqual(tr.observe('a', 11, endIso, T0 + 10 * M), null);             // span < 20 min: still noise
+    const r = tr.observe('a', 20, endIso, T0 + 30 * M);                             // +10% in 30 min -> 20 %/h
+    assert.ok(r && Math.abs(r.perHour - 20) < 0.01 && r.spanMs === 30 * M);
+    assert.strictEqual(tr.observe('a', 5, endIso, T0 + 31 * M), null);              // pct dropped: ring reset
+    const r2 = tr.observe('a', 5, new Date(T0 + 9 * H2).toISOString(), T0 + 60 * M); assert.strictEqual(r2, null); // new cycle
+    const d = { meters: [{ label: 'x', pct: 30, resetsAt: endIso }] };
+    F2.annotateRates(tr, { id: 'i' }, d, T0); F2.annotateRates(tr, { id: 'i' }, { meters: [{ label: 'x', pct: 40, resetsAt: endIso }] }, T0 + 25 * M);
+    // recent rate blends into the ETA and is ignored once stale
+    const m = { key: 'five_hour', label: 'x', pct: 40, resetsAt: new Date(T0 + 3 * H2).toISOString(), rate: { perHour: 0, spanMs: 30 * M, at: T0 } };
+    const idle = RO2.analyze(m, T0 + 5 * M), stale = RO2.analyze(m, T0 + 40 * M);
+    assert.ok(idle.recent && !stale.recent);
+    const hot = RO2.analyze({ ...m, rate: { perHour: 80, spanMs: 30 * M, at: T0 } }, T0 + 5 * M);
+    assert.strictEqual(stale.state, 'safe');                                         // whole-cycle average says it lasts
+    assert.strictEqual(hot.state, 'runout');                                         // ...but the last 30 min were heavy, so warn
+    assert.ok(idle.state === 'safe' && idle.projPct < stale.projPct, 'idle recently must lower the projection');
+    // run-out alert: only when near, not rough, enough gap before reset, once per cycle
+    const rt = A2.createRunoutTracker(), now = T0, end = now + 3 * H2;
+    const mk = (eta, extra) => ({ state: 'runout', runOutAt: eta, resetAt: end, rough: false, ...extra });
+    assert.strictEqual(rt.check('k', mk(now + 2 * H2), now), null);                 // too far away
+    assert.strictEqual(rt.check('k', mk(now + 30 * M, { rough: true }), now), null); // rough
+    assert.strictEqual(rt.check('k', mk(end - 5 * M), now), null);                   // runs out ~at reset anyway
+    assert.strictEqual(rt.check('k', { state: 'safe' }, now), null);
+    assert.ok(rt.check('k', mk(now + 30 * M), now));
+    assert.strictEqual(rt.check('k', mk(now + 20 * M), now + 10 * M), null);         // dedup within the cycle
+    const nextNow = now + 3 * H2 + M;
+    assert.ok(rt.check('k', { state: 'runout', runOutAt: nextNow + 30 * M, resetAt: nextNow + 3 * H2, rough: false }, nextNow));   // next cycle fires again
+    console.log('✔ recent burn rate + run-out alert (min span, cycle reset, stale ignore, dedup per cycle)');
+  } catch (e) {
+    console.error('✖ FAIL recent rate / run-out alert:', e.stack || e.message);
+    fail++;
+  }
+
+  // Gemini GCP read cache (10 min TTL, PT-day rollover, settings change, failures never cached)
+  try {
+    const cg = P.gemini._cachedGcp, cache = {}; let calls = 0;
+    const load = v => async () => { calls++; return v; };
+    const T = Date.parse('2026-12-18T12:00:00Z');                              // 04:00 PT
+    assert.strictEqual(await cg(cache, T, 'p|', load('A')), 'A');
+    assert.strictEqual(await cg(cache, T + 5 * 60e3, 'p|', load('B')), 'A');    // within TTL: cached
+    assert.strictEqual(await cg(cache, T + 11 * 60e3, 'p|', load('C')), 'C');   // TTL passed
+    assert.strictEqual(await cg(cache, T + 12 * 60e3, 'p|500', load('D')), 'D'); // settings changed
+    const c2 = {}; assert.strictEqual(await cg(c2, T, 'p|', load(null)), null); assert.strictEqual(c2.gcpData, undefined); // failure/none not cached
+    const c3 = {}; await cg(c3, Date.parse('2026-12-19T07:50:00Z'), 'p|', load('X'));   // 23:50 PT on the 18th
+    assert.strictEqual(await cg(c3, Date.parse('2026-12-19T08:05:00Z'), 'p|', load('Y')), 'Y'); // 00:05 PT on the 19th: new day, even inside the TTL
+    assert.strictEqual(calls, 6);
+    console.log('✔ gemini GCP cache (TTL, PT-day rollover, settings change, no failure caching)');
+  } catch (e) {
+    console.error('✖ FAIL gemini GCP cache:', e.stack || e.message);
+    fail++;
+  }
+
+  // i18n: notification titles with emoji prefixes + new strings must leave no Thai in en / zh
+  try {
+    const I = require('../src/renderer/i18n.js');
+    const samples = ['🚨 CapyU · Claude เหลือน้อยมาก!', '⚠ CapyU · Claude ใกล้หมดแล้ว!', '⏳ CapyU · Claude จะหมดก่อนรีเซ็ต!', '🚨 CapyU · Claude ครบกำหนดชำระวันนี้!', '💳 CapyU · Claude ใกล้ถึงวันชำระเงิน',
+      '💳 ชำระ 25 ธ.ค. (อีก 7 วัน)', '💳 ชำระ 25 ธ.ค. (พรุ่งนี้!)', '💳 ชำระ 18 ธ.ค. (ครบกำหนดวันนี้!)', 'เตือนเมื่อคาดว่าจะหมดก่อนรีเซ็ต', 'คาดว่าจะหมดก่อนรีเซ็ต', 'พับการ์ด', 'ขยายการ์ด'];
+    for (const l of ['en', 'zh']) for (const x of samples) assert.ok(!I.hasThai(I.translate(x, l)), `Thai left in ${l}: ${x} -> ${I.translate(x, l)}`);
+    console.log('✔ i18n (emoji-prefixed notification titles, billing badge, run-out + collapse strings)');
+  } catch (e) {
+    console.error('✖ FAIL i18n:', e.stack || e.message);
+    fail++;
+  }
+
   // Test bundled SVG mascot icons for AI providers + GitHub
   try {
     const cat = Object.fromEntries(providers.catalog().map(c => [c.type, c]));

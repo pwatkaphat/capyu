@@ -35,6 +35,8 @@
     ['ยังว่างอยู่', 'Empty', '暂无'], ['+ เพิ่มบริการ', '+ Add service', '+ 添加服务'], ['ทั่วไป', 'General', '常规'],
     ['รีเฟรช AI (Claude/ChatGPT/Gemini) ทุก (นาที)', 'Refresh AI (Claude/ChatGPT/Gemini) every (min)', 'AI（Claude/ChatGPT/Gemini）刷新间隔（分钟）'],
     ['รีเฟรช Dev/Billing (Vercel/GitHub/Supabase) ทุก (นาที)', 'Refresh Dev/Billing (Vercel/GitHub/Supabase) every (min)', '开发/账单（Vercel/GitHub/Supabase）刷新间隔（分钟）'],
+    ['เตือนเมื่อคาดว่าจะหมดก่อนรีเซ็ต', 'Alert when it is projected to run out before reset', '预计在重置前用完时提醒'], ['คาดว่าจะหมดก่อนรีเซ็ต', 'projected to run out before reset', '预计在重置前用完'],
+    ['พับการ์ด', 'Collapse card', '折叠卡片'], ['ขยายการ์ด', 'Expand card', '展开卡片'],
     ['เตือนเมื่อเหลือ (%)', 'Alert when remaining (%)', '剩余量提醒（%）'], ['เตือนก่อนวันชำระ (วัน)', 'Remind before due date (days)', '付款日前提醒（天）'],
     ['เว้นว่าง = ปิด', 'blank = off', '留空 = 关闭'],
     ['เปิดพร้อม Windows', 'Start with Windows', '开机自启'],
@@ -199,7 +201,10 @@
     [/^ยอดลด (.+)$/, 'Drops $1', '$1 下降'],
     [/^อัปเดต (\d+) นาทีที่แล้ว$/, 'Updated $1 min ago', '$1 分钟前更新'],
     [/^อีก (\d+) วัน$/, 'In $1 days', '还有 $1 天'],
-    [/^💳 ชำระ (.+) \((.+)\)$/, '💳 Pay $1 ($2)', '💳 付款 $1（$2）'],
+    [/^ชำระ (.+) \(อีก (\d+) วัน\)$/, 'Pay $1 (in $2 days)', '付款 $1（还有 $2 天）'],
+    [/^ชำระ (.+) \(พรุ่งนี้!\)$/, 'Pay $1 (tomorrow!)', '付款 $1（明天！）'],
+    [/^ชำระ (.+) \(ครบกำหนดวันนี้!\)$/, 'Pay $1 (due today!)', '付款 $1（今天到期！）'],
+    [/^ชำระ (.+) \((.+)\)$/, 'Pay $1 ($2)', '付款 $1（$2）'],
     [/^ใกล้เต็มแล้ว!! (\S+) — (.+)$/, 'Almost full!! $1 — $2', '快满了！！$1 — $2'],
     [/^เริ่มเยอะแล้วนะ (\S+) — (.+)$/, 'Getting high: $1 — $2', '用量上升：$1 — $2'],
     [/^สบาย ๆ สูงสุดแค่ (\S+) — (.+)$/, 'All good, highest only $1 — $2', '很宽裕，最高仅 $1 — $2'],
@@ -231,6 +236,7 @@
     [/^(.+): เหลือ (\d+)% \(ใช้ไป (\d+)%\)(.*)$/, '$1: $2% left ($3% used)$4', '$1：剩余 $2%（已用 $3%）$4'],
     [/^🚨 CapyU · (.+) ครบกำหนดชำระวันนี้!$/, '🚨 CapyU · $1 payment is due today!', '🚨 CapyU · $1 今天到期付款！'],
     [/^🚨 CapyU · (.+) พรุ่งนี้ครบกำหนดชำระเงิน!$/, '🚨 CapyU · $1 payment is due tomorrow!', '🚨 CapyU · $1 明天到期付款！'],
+    [/^⏳ CapyU · (.+) จะหมดก่อนรีเซ็ต!$/, '⏳ CapyU · $1 will run out before it resets!', '⏳ CapyU · $1 将在重置前用完！'],
     [/^💳 CapyU · (.+) ใกล้ถึงวันชำระเงิน$/, '💳 CapyU · $1 payment date is near', '💳 CapyU · $1 付款日临近'],
     [/^ครบกำหนดชำระวันนี้ \((.+?)\)(.*)$/, 'Payment due today ($1)$2', '今天到期付款（$1）$2'],
     [/^เหลือ 1 วัน \((.+?)\)(.*)$/, '1 day left ($1)$2', '还剩 1 天（$1）$2'],
@@ -268,7 +274,14 @@
     const hit = T.get(s);
     if (hit) return lead + hit[l] + trail;
     const sym = s.match(/^([✓⚠✔✖🚨💳⏳\s]+)(\S[\s\S]*)$/);          // "⚠ message" status prefixes
-    if (sym && hasThai(sym[2])) return lead + sym[1] + translate(sym[2], lang) + trail;
+    if (sym && hasThai(sym[2])) {
+      for (const [re, en, zh] of PATTERNS) {                   // patterns that include the symbol (notification titles) must see the whole string
+        const m = re.exec(s); if (!m) continue;
+        const tpl = l === 'zh' ? zh : en;
+        return lead + tpl.replace(/\$(\d)/g, (_, n) => { const g = m[Number(n)] || ''; return hasThai(g) ? translate(g, lang) : g; }) + trail;
+      }
+      return lead + sym[1] + translate(sym[2], lang) + trail;
+    }
     if (s.includes('\n')) return lead + s.split('\n').map(p => translate(p, lang)).join('\n') + trail;   // multi-line tooltips
     for (const [re, en, zh] of PATTERNS) {
       const m = re.exec(s);

@@ -40,11 +40,18 @@ namespace CapyU
         public WebView2 View;
         public Action<string, string> OnMessage;   // (window, json)
         public Action OnMoved;
-        readonly Color bg = Color.FromArgb(32, 32, 32);
+        // The popup follows Windows' app mode (light/dark); the taskbar strip always stays dark (it sits on the taskbar, and its CSS is dark-only).
+        static bool AppsUseLight()
+        {
+            try { object v = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0); return v is int && (int)v == 1; }
+            catch { return false; }
+        }
+        readonly Color bg;
 
         public WebForm(string name, bool isBar, bool isPet = false)
         {
             Name2 = name; IsBar = isBar; IsPet = isPet;
+            bg = (!isBar && !isPet && AppsUseLight()) ? Color.FromArgb(243, 243, 243) : Color.FromArgb(32, 32, 32);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;

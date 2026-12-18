@@ -1,5 +1,5 @@
 // CapyU — tray popup that shows AI / dev-service usage. 100% local: no server, no account, no fees.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, safeStorage, shell, dialog, net, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, safeStorage, shell, dialog, net, Notification, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
@@ -7,7 +7,8 @@ const I18N = require('./renderer/i18n.js');
 // config.lang: 'auto' (Windows UI language) | 'th' | 'en' | 'zh'. Source strings are Thai; I18N translates at the edges.
 const curLang = () => (config && config.lang && config.lang !== 'auto' ? config.lang : (() => { const l = (app.getLocale() || 'en').slice(0, 2); return l === 'th' || l === 'zh' ? l : 'en'; })());
 const tr = s => I18N.translate(s, curLang());
-const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, createAlertTracker, createBillingTracker } = require('./alerts');
+const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, createAlertTracker, createBillingTracker, createRunoutTracker } = require('./alerts');
+const RO = require('./renderer/runout.js');
 
 // ---------- one-time migration from the old product name (CapyUsage → CapyU) ----------
 // userData folder is named after productName, so the rename would otherwise orphan config + tokens.
@@ -42,6 +43,7 @@ let lastHide = 0;
 const lastAttempt = new Map(); // instanceId -> timestamp ms
 const backoffUntil = new Map(); // instanceId -> timestamp ms (after 429)
 const alerts = createAlertTracker();
+const runoutAlerts = createRunoutTracker();
 let billingAlerts = createBillingTracker();
 
 // ---------- log (next to the .exe for the portable build; never contains tokens) ----------
@@ -109,9 +111,11 @@ function loadStateCache() {
 // ---------- usage history (powers the plan forecast; numbers only) ----------
 const forecast = require('./forecast');
 const HIST_FILE = () => path.join(DATA(), 'usage-history.json');
+const rates = forecast.createRateTracker();
 let history = null, histTimer = null;
 function loadHistory() { if (!history) history = forecast.load(HIST_FILE()); return history; }
 function recordHistory(inst, data) {
+  try { forecast.annotateRates(rates, inst, data, Date.now()); } catch (e) { log('rates', e.message); }
   try { forecast.record(loadHistory(), inst, data, Date.now()); } catch (e) { log('history', e.message); }
   if (histTimer) return;
   histTimer = setTimeout(() => { histTimer = null; try { fs.mkdirSync(DATA(), { recursive: true }); forecast.save(HIST_FILE(), history); } catch {} }, 120000);
@@ -284,6 +288,22 @@ function checkAlerts(inst, data) {
     } catch {}
   }
 }
+function checkRunout(inst, data) {
+  if (config.notifyRunout === false) return;
+  const now = Date.now();
+  for (const m of data?.meters || []) {
+    const hit = runoutAlerts.check(`${inst.id}|${m.label}`, RO.analyze(m, now), now);
+    if (!hit) continue;
+    const L = curLang(), d = RO.describe(L, m, now);
+    if (!Notification.isSupported()) return;
+    try {
+      const n = new Notification({ title: tr(`⏳ CapyU · ${titleOf(inst)} จะหมดก่อนรีเซ็ต!`), body: tr(`${m.label}: ${d.risk}${d.reset ? ' · ' + d.reset : ''}`), icon: path.join(__dirname, '..', 'assets', 'icon.png') });
+      n.on('click', () => toggle(true));
+      n.show();
+    } catch {}
+    log('runout-alert', inst.type, inst.id, `${m.label} lead=${Math.round(hit.leadMs / 60000)}m gap=${Math.round(hit.gapMs / 60000)}m`);
+  }
+}
 function checkBillingAlert(inst, data) {
   if (!inst || !inst.enabled || !Notification.isSupported()) return;
   const days = parseBillingDays(config.notifyBillingDays);
@@ -346,9 +366,10 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
     backoffUntil.delete(inst.id);
     state[inst.id] = { loading: false, data, error: null, hint: null, updatedAt: Date.now() };
     log('ok', inst.type, inst.id, `took=${Date.now() - t0}ms`, (data.meters || []).map(m => `${m.label}=${m.pct == null ? (m.detail || '-') : Math.round(m.pct)}`).join(' | '));
+    recordHistory(inst, data);          // first: attaches the recent burn rate (m.rate) that the run-out alert uses
     checkAlerts(inst, data);
+    checkRunout(inst, data);
     checkBillingAlert(inst, data);
-    recordHistory(inst, data);
     saveStateCacheSoon();
   } catch (e) {
     if (e.status === 429 || /Rate Limit|429/i.test(e.message || '')) {
@@ -533,10 +554,11 @@ barTopTimer = setInterval(() => { if (bar && !bar.isDestroyed() && bar.isVisible
 function createWindow() {
   win = new BrowserWindow({
     width: W, height: H, show: false, frame: false, resizable: false, skipTaskbar: true,
-    alwaysOnTop: true, transparent: false, backgroundColor: '#202020', fullscreenable: false, maximizable: false,
+    alwaysOnTop: true, transparent: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3', fullscreenable: false, maximizable: false,
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  nativeTheme.on('updated', () => { try { win && !win.isDestroyed() && win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3'); } catch {} });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.once('did-finish-load', () => log('boot popup-loaded', Math.round(process.uptime() * 1000) + 'ms'));
   win.on('blur', () => { if (!config.pinned && !win.webContents.isDevToolsOpened()) win.hide(); });
@@ -669,6 +691,8 @@ ipcMain.handle('save-prefs', (_e, prefs) => {
   if (prefs.pinned !== undefined) config.pinned = !!prefs.pinned;
   if (prefs.autoStart !== undefined) setAutoStart(prefs.autoStart);
   if (prefs.lang !== undefined) config.lang = ['auto', 'th', 'en', 'zh'].includes(prefs.lang) ? prefs.lang : 'auto';
+  if (Array.isArray(prefs.collapsedCards)) config.collapsedCards = prefs.collapsedCards.filter(x => typeof x === 'string').slice(0, 100);
+  if (prefs.notifyRunout !== undefined) config.notifyRunout = !!prefs.notifyRunout;
   if (prefs.showPet !== undefined) { config.showPet = !!prefs.showPet; config.showPet ? createPet() : destroyPet(); }
   if (prefs.showBar !== undefined) { config.showBar = !!prefs.showBar; config.showBar ? createBar() : destroyBar(); }
   if (prefs.resetBar) { delete config.barLeft; placeBar(); }
@@ -683,6 +707,7 @@ ipcMain.on('test-notify', () => {
   const parts = [];
   if (tiers.length) parts.push(`โควตาเหลือ ${tiers.map(t => t + '%').join(', ')}`);
   if (bDays.length) parts.push(`ก่อนวันชำระ ${bDays.join(', ')} วัน`);
+  if (config.notifyRunout !== false) parts.push('คาดว่าจะหมดก่อนรีเซ็ต');
   try {
     const n = new Notification({
       title: tr('CapyU · ทดสอบการแจ้งเตือน'),
