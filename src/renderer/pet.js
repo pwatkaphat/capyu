@@ -45,7 +45,7 @@
     if (!s.enabled) return t.none;
     if (s.max < 0) return s.errWho ? fmt(t.err, { who: s.errWho }) : t.loading;
     const w = worstRunout();                                   // will it run out before it resets? that beats a plain % line
-    if (w) return `${w.who} · ${w.label}: ${w.risk}${w.reset ? ' · ' + w.reset : ''}`;
+    if (w) { const lb = window.I18N ? window.I18N.translate(w.label, L()) : w.label; return `${w.who} · ${lb}: ${w.brief}${w.reset ? ' · ' + w.reset : ''}`; }
     const p = Math.round(s.max);
     return fmt(s.max >= 90 ? t.high : s.max >= 60 ? t.mid : t.ok, { p, who: s.who });
   }

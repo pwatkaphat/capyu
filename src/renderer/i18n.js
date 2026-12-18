@@ -275,7 +275,9 @@
     if (hit) return lead + hit[l] + trail;
     const sym = s.match(/^([✓⚠✔✖🚨💳⏳\s]+)(\S[\s\S]*)$/);          // "⚠ message" status prefixes
     if (sym && hasThai(sym[2])) {
-      for (const [re, en, zh] of PATTERNS) {                   // patterns that include the symbol (notification titles) must see the whole string
+      const symTrim = sym[1].trim();
+      for (const [re, en, zh] of PATTERNS) {                   // only patterns that themselves start with the symbol (notification titles) see the whole string
+        if (!symTrim || !re.source.startsWith('^' + symTrim)) continue;
         const m = re.exec(s); if (!m) continue;
         const tpl = l === 'zh' ? zh : en;
         return lead + tpl.replace(/\$(\d)/g, (_, n) => { const g = m[Number(n)] || ''; return hasThai(g) ? translate(g, lang) : g; }) + trail;

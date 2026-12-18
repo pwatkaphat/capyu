@@ -172,7 +172,7 @@ function renderMain() {
     if (!st.data && !st.error) body = `<div class="loading"><span class="spin">◐</span> กำลังโหลด…</div>`;
     if (!folded) body += billingHtml(inst, st.data);
     return `
-      <div class="${cls}" style="--svc:${t.color}">
+      <div class="${cls}" style="--svc:${t.color === '#f2f2f2' ? 'var(--text)' : t.color}">
         <div class="card-head">
           ${glyphHtml(inst)}
           <div class="name">${esc(titleOf(inst))}</div>
