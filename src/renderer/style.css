@@ -252,6 +252,10 @@ button { font-family: inherit; color: inherit; }
   gap: 8px;
   font-variant-numeric: tabular-nums;
 }
+.ro { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin-top: 2px; color: var(--muted); }
+.ro.bad > span:first-child { color: var(--bad); font-weight: 600; }
+.ro.warn > span:first-child { color: var(--warn); }
+.ro.ok > span:first-child { color: var(--ok); }
 .note { color: var(--muted); font-size: 11px; margin-top: 7px; }
 
 .bill {
@@ -459,3 +463,5 @@ textarea.px-input { resize: vertical; min-height: 74px; }
 .fc-conf { font-style: normal; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
 .fc-line { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .fc-main { color: var(--text); margin-bottom: 2px; }
+
+.ro-bad { color: var(--bad); font-weight: 600; } .ro-warn { color: var(--warn); } .ro-ok { color: var(--ok); }

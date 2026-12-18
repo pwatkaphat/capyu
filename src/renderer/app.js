@@ -72,6 +72,22 @@ function billingHtml(inst, data) {
 }
 const colorFor = p => (p >= 90 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
 
+function runoutHtml(m) {
+  const d = window.RO && window.RO.describe(config.langResolved || 'th', m);
+  if (!d || (!d.risk && !d.reset)) return '';
+  return `<div class="ro ${d.level}"><span>${esc(d.risk)}</span><span>${esc(d.reset)}</span></div>`;
+}
+function runoutPanel() {
+  const l = config.langResolved || 'th';
+  const rows = [];
+  for (const inst of config.providers.filter(p => p.enabled)) {
+    for (const m of state[inst.id]?.data?.meters || []) {
+      const d = window.RO.describe(l, m);
+      if (d && d.risk) rows.push(`<div class="fc-line"><b>${esc(titleOf(inst))} · ${esc(m.label)}</b> <span class="ro-${d.level}">${esc(d.risk)}</span>${d.reset ? ' · ' + esc(d.reset) : ''}</div>`);
+    }
+  }
+  return `<div class="sec-title">${esc(window.FU.t(l, 'runTitle'))}</div><div class="card fc-card">${rows.join('') || `<div class="fc-line">${esc(window.FU.t(l, 'runNone'))}</div>`}</div>`;
+}
 function bar(pct) {
   const w = pct == null ? 0 : Math.max(0, Math.min(100, Number(pct)));
   return `<div class="bar" style="--c:${colorFor(w)}"><div class="fill" style="width:${w}%"></div></div>`;
@@ -113,11 +129,12 @@ function renderLead() {
 function bubble() {
   const o = overall();
   const enabled = config.providers.filter(p => p.enabled).length;
-  let t;
+  let t, w;
   if (!enabled) t = 'ยังไม่มีอะไรให้ดูเลย กด ⚙ เพิ่มได้นะ';
   else if (!o.any && !o.anyData && o.errors) t = 'ยังดึงข้อมูลไม่ได้ ดูวิธีแก้ในการ์ดด้านล่าง';
   else if (!o.any && o.anyData) t = 'อัปเดตยอดเรียบร้อย ดูรายละเอียดด้านล่าง';
   else if (!o.any) t = 'กำลังไปดูตัวเลขให้…';
+  else if (window.RO && (w = window.RO.worst(config.langResolved || 'th', config.providers.filter(p => p.enabled).map(inst => ({ who: titleOf(inst), meters: state[inst.id]?.data?.meters || [] }))))) t = `${w.who} · ${w.label}: ${w.risk}${w.reset ? ' · ' + w.reset : ''}`;
   else if (o.max >= 90) t = `ใกล้เต็มแล้ว!! ${Math.round(o.max)}% — ${o.who}`;
   else if (o.max >= 60) t = `เริ่มเยอะแล้วนะ ${Math.round(o.max)}% — ${o.who}`;
   else t = `สบาย ๆ สูงสุดแค่ ${Math.round(o.max)}% — ${o.who}`;
@@ -145,6 +162,7 @@ function renderMain() {
           <div class="sub"><span>${esc(m.detail || '')}</span><span>${esc(m.nextDropAt
             ? `ยอดลด ${new Date(m.nextDropAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
             : countdown(m.resetsAt))}</span></div>
+          ${runoutHtml(m)}
         </div>`).join('');
       if (st.data.note) body += `<div class="note">${esc(st.data.note)}</div>`;
     }
@@ -188,7 +206,7 @@ async function loadForecast() {
 function renderSettings() {
   const el = $('#view-settings');
   if (view === 'forecast') {
-    el.innerHTML = forecastData ? window.FU.render(config.langResolved || 'th', forecastData, {
+    el.innerHTML = forecastData ? runoutPanel() + window.FU.render(config.langResolved || 'th', forecastData, {
       titleOf, glyphHtml, instById: id => config.providers.find(p => p.id === id), color: inst => typeOf(inst.type).color || '#60cdff',
     }) : '<div class="about">…</div>';
     return;

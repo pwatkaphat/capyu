@@ -35,10 +35,17 @@
     }
     return { max, who, errWho, anyData, loading, enabled: (config.providers || []).some(p => p.enabled) };
   }
+  function worstRunout() {
+    if (!window.RO) return null;
+    const items = (config.providers || []).filter(p => p.enabled).map(inst => ({ who: titleOf(inst), meters: ((state[inst.id] || {}).data || {}).meters || [] }));
+    return window.RO.worst(L(), items);
+  }
   function statusLine(s) {
     const t = S[L()];
     if (!s.enabled) return t.none;
     if (s.max < 0) return s.errWho ? fmt(t.err, { who: s.errWho }) : t.loading;
+    const w = worstRunout();                                   // will it run out before it resets? that beats a plain % line
+    if (w) return `${w.who} · ${w.label}: ${w.risk}${w.reset ? ' · ' + w.reset : ''}`;
     const p = Math.round(s.max);
     return fmt(s.max >= 90 ? t.high : s.max >= 60 ? t.mid : t.ok, { p, who: s.who });
   }

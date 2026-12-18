@@ -297,6 +297,44 @@ routes = [
     fail++;
   }
 
+  // Run-out ETA + reset time (cold start, no history)
+  try {
+    const RO = require('../src/renderer/runout.js');
+    const now = Date.parse('2026-12-18T10:00:00Z'), H = 3600e3;
+    const iso = ms => new Date(now + ms).toISOString();
+    // 5h window, 2h elapsed (3h left), 60% used -> 100% after 1h20m more => before reset
+    let a = RO.analyze({ key: 'five_hour', label: 'รอบ 5 ชม.', pct: 60, resetsAt: iso(3 * H) }, now);
+    assert.strictEqual(a.state, 'runout'); assert.ok(Math.abs(a.runOutAt - (now + (40 / 30) * H)) < 1000); assert.strictEqual(a.projPct, 150);
+    // 20% used after 2h of 5h -> lasts
+    a = RO.analyze({ key: 'five_hour', pct: 20, resetsAt: iso(3 * H) }, now); assert.strictEqual(a.state, 'safe');
+    // weekly by label, barely started
+    assert.strictEqual(RO.analyze({ label: 'รายสัปดาห์', pct: 5, resetsAt: iso(7 * 24 * H - H) }, now).state, 'early');
+    // full / idle / no pct / no reset / unknown window / rolling
+    assert.strictEqual(RO.analyze({ pct: 100, resetsAt: iso(H) }, now).state, 'full');
+    assert.strictEqual(RO.analyze({ key: 'five_hour', pct: 0, resetsAt: iso(3 * H) }, now).state, 'idle');
+    assert.strictEqual(RO.analyze({ pct: null, resetsAt: iso(H) }, now), null);
+    assert.strictEqual(RO.analyze({ pct: 50 }, now), null);
+    assert.strictEqual(RO.analyze({ label: 'Gemini 2.5 Pro', pct: 50, resetsAt: iso(3 * H) }, now).state, 'noreset');
+    assert.strictEqual(RO.analyze({ label: 'x', pct: 50, nextDropAt: iso(H) }, now), null);
+    assert.strictEqual(RO.analyze({ key: 'five_hour', pct: 50, resetsAt: iso(-H) }, now), null);
+    // monthly inferred from > 7 days left; explicit windowMs wins
+    assert.strictEqual(RO.analyze({ label: 'Actions (ประมาณ)', pct: 50, resetsAt: iso(20 * 24 * H) }, now).state, 'runout');
+    assert.strictEqual(RO.analyze({ label: 'q', windowMs: 10 * H, pct: 10, resetsAt: iso(5 * H) }, now).state, 'safe');
+    // text in all three languages, and the worst meter is picked
+    for (const l of ['th', 'en', 'zh']) {
+      const d = RO.describe(l, { key: 'five_hour', label: 'x', pct: 60, resetsAt: iso(3 * H) }, now);
+      assert.ok(d.risk && d.reset && d.level === 'bad', l);
+      if (l !== 'th') assert.ok(!/[\u0E00-\u0E7F]/.test(d.risk + d.reset), 'Thai leaked into ' + l);
+    }
+    const w = RO.worst('en', [{ who: 'A', meters: [{ key: 'five_hour', label: 'a', pct: 20, resetsAt: iso(3 * H) }] }, { who: 'B', meters: [{ key: 'five_hour', label: 'b', pct: 80, resetsAt: iso(3 * H) }] }], now);
+    assert.strictEqual(w.who, 'B');
+    assert.strictEqual(RO.worst('en', [{ who: 'A', meters: [{ key: 'five_hour', label: 'a', pct: 20, resetsAt: iso(3 * H) }] }], now), null);
+    console.log('✔ run-out ETA + reset time (cold start, th/en/zh, worst meter)');
+  } catch (e) {
+    console.error('✖ FAIL run-out ETA:', e.stack || e.message);
+    fail++;
+  }
+
   // Test bundled SVG mascot icons for AI providers + GitHub
   try {
     const cat = Object.fromEntries(providers.catalog().map(c => [c.type, c]));

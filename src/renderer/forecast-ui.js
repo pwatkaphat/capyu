@@ -3,6 +3,7 @@
 (function () {
   const S = {
     th: {
+      runTitle: 'จะหมดเมื่อไร · รีเซ็ตเมื่อไร', runNone: 'ยังไม่มีมิเตอร์ที่มีเวลารีเซ็ต — รอให้การ์ดดึงข้อมูล',
       title: 'ประเมินแพ็กเกจเดือนหน้า', open: '📈 ประเมินแพ็กเกจเดือนหน้า', back: '← กลับ', refresh: 'คำนวณใหม่',
       disclaimer: 'เป็นการประมาณจากตัวเลขการใช้งานจริงที่บันทึกไว้ในเครื่อง ไม่ใช่คำแนะนำทางการเงิน · ราคาเป็นราคาโดยประมาณ (USD, ณ {asOf}) โปรดตรวจราคาจริงกับผู้ให้บริการ · ยิ่งใช้แอปนาน ผลยิ่งแม่น',
       totals: 'สรุปเดือนหน้า', subsNow: 'แพ็กเกจที่จ่ายอยู่ตอนนี้', subsRec: 'แพ็กเกจที่แนะนำ', api: 'ค่า API แบบจ่ายตามใช้ (คาดการณ์)', next: 'รวมโดยประมาณ', perMonth: '/เดือน',
@@ -20,6 +21,7 @@
       petTotal: 'เดือนหน้าน่าจะจ่ายราว {n}', petUp: '{who}: น่าจะควรขยับเป็น {rec}', petDown: '{who}: ลดเป็น {rec} ได้นะ ประหยัด ~{save}', petKeep: 'แพ็กเกจตอนนี้ดูเหมาะสมแล้ว',
     },
     en: {
+      runTitle: 'When will it run out · when does it reset', runNone: 'No meter with a reset time yet — wait for the cards to load',
       title: 'Next-month plan estimate', open: '📈 Next-month plan estimate', back: '← Back', refresh: 'Recalculate',
       disclaimer: 'An estimate from the real usage recorded on this PC — not financial advice. Prices are approximate list prices (USD, as of {asOf}); please confirm with the provider. The longer the app runs, the better it gets.',
       totals: 'Next month', subsNow: 'Subscriptions you pay now', subsRec: 'Suggested subscriptions', api: 'Pay-as-you-go API (projected)', next: 'Estimated total', perMonth: '/mo',
@@ -36,6 +38,7 @@
       petTotal: 'Next month you will probably pay about {n}', petUp: '{who}: probably worth moving up to {rec}', petDown: '{who}: you could drop to {rec} and save ~{save}', petKeep: 'Your current plans look about right',
     },
     zh: {
+      runTitle: '何时用完 · 何时重置', runNone: '暂无带重置时间的额度 — 请等待卡片加载',
       title: '下月套餐估算', open: '📈 下月套餐估算', back: '← 返回', refresh: '重新计算',
       disclaimer: '根据本机记录的实际用量估算，不构成财务建议。价格为大致标价（美元，截至 {asOf}），请以服务商为准。使用时间越长越准确。',
       totals: '下月汇总', subsNow: '当前订阅费用', subsRec: '建议订阅费用', api: '按量付费 API（预测）', next: '预计合计', perMonth: '/月',
