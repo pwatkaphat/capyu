@@ -88,7 +88,7 @@ app.whenReady().then(async()=>{
     await aux.loadFile(path.join(__dirname,'../src/renderer',page+'.html'));
     const ok=await aux.webContents.executeJavaScript(page==='bar' ?
       "config.barHidden=['claude-1'];render();document.querySelectorAll('.it').length===7" :
-      "document.querySelector('#capy').dataset.outfit==='scarf' && document.querySelector('#capy').getContext('2d').getImageData(24,35,1,1).data[3]===255");
+      "document.querySelector('#capy').dataset.outfit==='scarf' && document.querySelector('#capy').getContext('2d').getImageData(240,270,1,1).data[3]===255");
     if(!ok) throw Error(page);
     if (page==='pet') {
       const preview = await aux.webContents.executeJavaScript('('+petSmoke.toString()+')()');
@@ -102,9 +102,9 @@ app.whenReady().then(async()=>{
 async function petSmoke() {
   const el = document.querySelector('#capy');
   const sheet = document.createElement('canvas');
-  sheet.width = 768; sheet.height = 208;
+  sheet.width = 960; sheet.height = 216;
   const ctx = sheet.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingQuality = 'high';
   // Wait past the initial blink before exporting the preview.
   await new Promise(resolve => setTimeout(resolve, 180));
   const actions = ['chill','wave','worried','panic'];
@@ -112,7 +112,19 @@ async function petSmoke() {
     el.dataset.action = action;
     el.dataset.outfit = ['classic','scarf','classic','crown'][i];
     await Promise.resolve();
-    ctx.drawImage(el,i*192,0,192,208);
+    ctx.drawImage(el,i*240,0,240,216);
+  }
+  for (const size of [80,112,144]) {
+    document.documentElement.style.setProperty('--size', size+'px');
+    if (el.offsetWidth!==size || el.offsetHeight!==Math.round(size*.9)) throw Error('pet dimensions');
+  }
+  for (const action of [...actions,'sleep','busy','pat']) {
+    el.dataset.action = action;
+    await Promise.resolve();
+    const pixels = el.getContext('2d');
+    for (const [x,y,w,h] of [[0,0,el.width,1],[0,el.height-1,el.width,1],[0,0,1,el.height],[el.width-1,0,1,el.height]]) {
+      if (pixels.getImageData(x,y,w,h).data.some(Boolean)) throw Error('clipped pet: '+action);
+    }
   }
   delete el.dataset.action;
   el.setPointerCapture = () => {};

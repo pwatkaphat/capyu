@@ -1,4 +1,6 @@
-# CapyU
+# <img src="assets/capyu.svg" width="42" alt=""> CapyU
+
+[![Capy in four poses](docs/capy-pet.png)](docs/capy-pet.md)
 
 **[Ask Capy](docs/ask-capy.png)** is available in the footer and the pet’s right-click menu. Ask for a service by name or use the quota, reset or error shortcuts. Answers use the latest local provider data and preset rules. Closing the dialog clears the conversation. Read aloud requires an installed local voice in the app language. Win + H uses Windows dictation. ChatGPT / Voice opens the ChatGPT website in your browser without transferring the question or account data from CapyU. Select Voice there to begin.
 
@@ -39,7 +41,7 @@ Grab `CapyU-<version>.exe` from [Releases](../../releases/latest) and double-cli
 - **Will it run out? When does it reset?** Every meter that has a % and a reset time says either *"Likely runs out today 14:30 (in 53 m) — 1 h 19 m before reset"* or *"Should last until reset"*, plus the exact reset time. It is projected from your burn rate in the current quota window (blended with the last ~hour), so it **works from the very first launch — no history needed**, which is what you want on a free plan. Shown on cards, in the forecast view, the popup bubble and the pet. If a meter's window length is unknown, CapyU shows only the reset time instead of guessing.
 - **Alerts** (Windows notifications): remaining quota at **30 / 20 / 10 / 5 / 3 / 1 %**, **"will run out before it resets"** (once per cycle, when it is about an hour away), and **payment reminders 5 / 3 / 1 days before** a due date. All adjustable or off in ⚙.
 - **Taskbar strip**: compact % for every service on the taskbar. Drag `⋮` to move it, left-click opens the popup, right-click opens the menu.
-- **Capy pet 🐹**: a pixel capybara that waves on hover, naps when idle, floats on your desktop, changes mood with your usage (chill / worried / panic), talks in a speech bubble, and can be dragged anywhere. Click = open CapyU, double-click = pat, right-click = menu with sizes 80, 112 and 144 px. Show/hide it in ⚙, the tray menu, or its own menu.
+- **Capy pet 🐹**: an illustrated capybara that waves on hover, naps when idle, floats on your desktop, changes mood with your usage (chill / worried / panic), talks in a speech bubble, and can be dragged anywhere. Click = open CapyU, double-click = pat, right-click = menu with sizes 80, 112 and 144 px. Show/hide it in ⚙, the tray menu, or its own menu.
 - **Next-month plan estimate** (⚙ → 📈): from the usage history stored on your PC (numbers only, never tokens) it estimates which tier fits (Claude Pro / Max 5x / 20x, ChatGPT Plus / Pro, Google AI Pro / Ultra), projected pay-as-you-go API spend, a sensible budget, and top-ups for prepaid services. It is an **estimate** — low-confidence data never triggers an upgrade/downgrade suggestion. Prices are approximate list prices; override them in `config.json` → `planPrices`, e.g. `{"claude":{"max5":90}}`.
 - **Light and dark** Fluent theme following Windows' app mode (the taskbar strip stays dark). **Collapsible cards**, custom names, reordering, several accounts of the same service.
 - **Thai / English / 中文** UI, auto-detected from Windows (change in ⚙).

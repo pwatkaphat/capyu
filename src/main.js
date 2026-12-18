@@ -574,7 +574,7 @@ function createPet() {
     if (captured || !overlay.isVisible()) return;
     const bounds = overlay.getBounds(), cursor = screen.getCursorScreenPoint();
     const outside = Math.abs(cursor.x - bounds.x - bounds.width / 2) > petSize()/2 ||
-      cursor.y < bounds.y + bounds.height - 4 - Math.ceil(petSize()*52/48);
+      cursor.y < bounds.y + bounds.height - 4 - Math.ceil(petSize()*144/160);
     if (outside !== ignored) overlay.setIgnoreMouseEvents(ignored = outside);
   }, 60);
   overlay.on('closed', () => { clearInterval(hitTest); if (pet === overlay) pet = null; });

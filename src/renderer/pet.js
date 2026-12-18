@@ -1,4 +1,4 @@
-// Capy — the CapyU mascot as a small desktop pet (like the Codex/ChatGPT pets): floats above windows, mirrors how much of
+// Capy — the CapyU mascot as a small desktop pet: floats above windows, mirrors how much of
 // your quota is used, talks in a speech bubble, click = open CapyU, drag = move, right-click = menu, double-click = pat.
 (function () {
   const $ = s => document.querySelector(s);

@@ -90,7 +90,7 @@ function overallLeader() {
 function renderLead() {
   const { max, lead } = overallLeader();
   const el = $('#lead');
-  if (!lead) { el.title = "CapyU"; el.innerHTML = '<img src="../../assets/icon.png" alt="CapyU">'; document.body.classList.remove('shake'); return; }
+  if (!lead) { el.title = "CapyU"; el.innerHTML = '<img src="../../assets/icon-small.png" alt="CapyU">'; document.body.classList.remove('shake'); return; }
   const t = typeOf(lead.type);
   const src = icons[lead.id] || t.icon;
   el.innerHTML = (src ? `<img class="${iconQuotaClass(lead.type, state[lead.id]).trim()}" src="${esc(src)}" alt="">` : `<span class="letter" style="color:${t.color === '#f2f2f2' ? 'var(--text)' : t.color}">${esc(t.glyph)}</span>`)

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="#B48D00" role="img" aria-labelledby="title">
+  <title id="title">CapyU — AI Usage</title>
+  <circle cx="512" cy="512" r="480.5" fill="#fff" stroke="#B48D00" stroke-width="31"/>
+  <path d="M215 260H358V513A154 154 0 0 0 666 513V468H809V513A297 297 0 0 1 215 513Z"/>
+  <path d="M666 260H809V330H666ZM666 365H809V433H666Z"/>
+  <path d="M512 280Q512 413 645 413Q512 413 512 546Q512 413 379 413Q512 413 512 280Z"/>
+  <path d="M587 216Q587 262 633 262Q587 262 587 308Q587 262 541 262Q587 262 587 216Z"/>
+</svg>
