@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const providers = require('./providers');
+const { setCliEnabled } = require('./providers/cli');
 const I18N = require('./renderer/i18n.js');
 const { DEFAULT_REMAIN_TIERS, DEFAULT_BILLING_DAYS, parseRemainTiers, parseBillingDays, createAlertTracker, createBillingTracker, createRunoutTracker } = require('./alerts');
 const RO = require('./renderer/runout.js');
@@ -223,29 +224,51 @@ function loadStateCache() {
 }
 
 // ---------- usage history (powers the plan forecast; numbers only) ----------
+const Insights = require('./renderer/insights');
 const forecast = require('./forecast');
 const HIST_FILE = () => path.join(DATA, 'usage-history.json');
 const rates = forecast.createRateTracker();
+let lastDays = 0;
 let history = null, histTimer = null;
 function loadHistory() { if (!history) history = forecast.load(HIST_FILE()); return history; }
 function recordHistory(inst, data) {
   try { forecast.annotateRates(rates, inst, data, Date.now()); } catch (e) { log('rates', e.message); }
   try { forecast.record(loadHistory(), inst, data, Date.now()); } catch (e) { log('history', e.message); }
-  if (histTimer) return;
-  histTimer = setTimeout(() => { histTimer = null; try { fs.mkdirSync(DATA, { recursive: true }); forecast.save(HIST_FILE(), history); } catch {} }, 120000);
+  if (history && history.activeDays !== lastDays) {
+    lastDays = history.activeDays;
+    sendAll('config', publicConfig());
+  }
+  if (!histTimer) histTimer = setTimeout(saveHistory, 120000);
+}
+
+function saveHistory() {
+  clearTimeout(histTimer);
+  histTimer = null;
+  if (!history) return;
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    forecast.save(HIST_FILE(), history);
+  } catch (e) { log('history', e.message); }
+}
+
+function flushUsage() {
+  if (histTimer) saveHistory();
+  if (stateSaveTimer) saveStateCache();
 }
 
 function saveStateCacheSoon() {
-  if (stateSaveTimer) return;
-  stateSaveTimer = setTimeout(() => {
-    stateSaveTimer = null;
-    try {
-      const o = {};
-      for (const [id, v] of Object.entries(state)) if (v?.data) o[id] = { data: v.data, updatedAt: v.updatedAt };
-      fs.mkdirSync(DATA, { recursive: true });
-      fs.writeFileSync(STATE_FILE(), JSON.stringify(o));
-    } catch {}
-  }, 3000);
+  if (!stateSaveTimer) stateSaveTimer = setTimeout(saveStateCache, 3000);
+}
+
+function saveStateCache() {
+  clearTimeout(stateSaveTimer);
+  stateSaveTimer = null;
+  try {
+    const o = {};
+    for (const [id, v] of Object.entries(state)) if (v?.data) o[id] = { data: v.data, updatedAt: v.updatedAt };
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(STATE_FILE(), JSON.stringify(o));
+  } catch {}
 }
 
 // ---------- alerts / notifications ----------
@@ -257,6 +280,7 @@ function titleOf(inst) {
 }
 const notify = (title, body, urgent) => hostOp('notify', { title: tr(title), body: tr(body), urgent: !!urgent });
 function checkAlerts(inst, data) {
+  if (Insights.quiet(config)) return;
   const tiers = parseRemainTiers(config.notifyRemain);
   if (!tiers.length) return;
   for (const m of data?.meters || []) {
@@ -270,6 +294,7 @@ function checkAlerts(inst, data) {
   }
 }
 function checkRunout(inst, data) {
+  if (Insights.quiet(config)) return;
   if (config.notifyRunout === false) return;
   const now = Date.now();
   for (const m of data?.meters || []) {
@@ -281,6 +306,7 @@ function checkRunout(inst, data) {
   }
 }
 function checkBillingAlert(inst, data) {
+  if (Insights.quiet(config)) return;
   if (!inst || !inst.enabled) return;
   const days = parseBillingDays(config.notifyBillingDays);
   if (!days.length) return;
@@ -332,16 +358,19 @@ function intervalMsFor(inst) {
 }
 async function refreshOne(inst, secretsAll, { manual = false } = {}) {
   const p = providers.byType[inst.type];
-  if (!p) return;
+  if (!p || !inst.enabled) return;
   if (state[inst.id]?.loading) return;
   const now = Date.now();
   if (!manual && (backoffUntil.get(inst.id) || 0) > now) return;
   lastAttempt.set(inst.id, now);
   const t0 = Date.now();
-  state[inst.id] = { ...(state[inst.id] || {}), loading: true };
+  // The pending object identifies this request even if the same ID is reused.
+  const pending = { ...state[inst.id], loading: true };
+  state[inst.id] = pending;
   push();
   try {
-    const data = await p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {});
+    const data = await providers.withDeadline(p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {}), 120000);
+    if (state[inst.id] !== pending) return;
     backoffUntil.delete(inst.id);
     state[inst.id] = { loading: false, data, error: null, hint: null, updatedAt: Date.now() };
     log('ok', inst.type, inst.id, `took=${Date.now() - t0}ms`, (data.meters || []).map(m => `${m.label}=${m.pct == null ? (m.detail || '-') : Math.round(m.pct)}`).join(' | '));
@@ -351,8 +380,9 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
     checkBillingAlert(inst, data);
     saveStateCacheSoon();
   } catch (e) {
+    if (state[inst.id] !== pending) return;
     if (e.status === 429 || /Rate Limit|429/i.test(e.message || '')) backoffUntil.set(inst.id, Date.now() + 3 * 60 * 1000);
-    state[inst.id] = { ...(state[inst.id] || {}), loading: false, error: e.message || String(e), hint: e.hint || '', updatedAt: Date.now() };
+    state[inst.id] = { ...(state[inst.id] || {}), loading: false, error: e.message || String(e), hint: e.hint || '', attemptedAt: Date.now() };
     log('ERR', inst.type, inst.id, e.message || String(e), e.hint ? '(' + e.hint + ')' : '');
   }
   push();
@@ -397,6 +427,7 @@ function publicConfig() {
   return {
     ...config,
     autoStart: !!HELLO.autoStart,
+    activeDays: loadHistory().activeDays || 0,
     langResolved: lang(),
     providers: config.providers.map(p => ({
       ...p,
@@ -405,6 +436,7 @@ function publicConfig() {
   };
 }
 const invoke = {
+  history: () => loadHistory().inst || {},
   forecast: () => forecast.estimateAll(loadHistory(), config, state, Date.now()),
   init: () => ({ catalog: providers.catalog(), config: publicConfig(), state, icons: iconMap(), version: VERSION }),
   'pick-icon': async (id) => {
@@ -447,7 +479,9 @@ const invoke = {
       saveSecrets(s);
     }
     backoffUntil.delete(clean.id);
-    if (clean.enabled) { checkBillingAlert(clean, state[clean.id]?.data); refreshOne(clean, null, { manual: true }); } else { delete state[clean.id]; push(); }
+    delete state[clean.id];
+    saveStateCache();
+    if (clean.enabled) { checkBillingAlert(clean, null); refreshOne(clean, null, { manual: true }); } else push();
     pushIcons(); sendAll('config', publicConfig());
     return publicConfig();
   },
@@ -456,7 +490,10 @@ const invoke = {
     saveConfig(config);
     const s = { ...loadSecrets() }; delete s[id]; saveSecrets(s);
     if (loadIcons()['user:' + id]) { delete icons['user:' + id]; saveIcons(); }
-    delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); forecast.forget(loadHistory(), id); push();
+    delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); forecast.forget(loadHistory(), id);
+    saveStateCache();
+    saveHistory();
+    push();
     sendAll('config', publicConfig());
     return publicConfig();
   },
@@ -467,6 +504,11 @@ const invoke = {
     return publicConfig();
   },
   'save-prefs': prefs => {
+    Object.assign(config, Insights.options(prefs));
+    if (typeof prefs.allowCli === 'boolean') {
+      config.allowCli = prefs.allowCli;
+      setCliEnabled(config.allowCli);
+    }
     if (prefs.refreshFastMinutes !== undefined) config.refreshFastMinutes = Math.max(1, Number(prefs.refreshFastMinutes) || 1);
     if (prefs.refreshSlowMinutes !== undefined) config.refreshSlowMinutes = Math.max(1, Number(prefs.refreshSlowMinutes) || 10);
     if (prefs.notifyRemain !== undefined) { config.notifyRemain = parseRemainTiers(prefs.notifyRemain); alerts.clear(); }
@@ -534,6 +576,7 @@ async function boot() {
   migrateLegacyData();
   log('boot hello', up());
   config = loadConfig();
+  setCliEnabled(config.allowCli);
   billingAlerts = loadBillingAlerts();
   loadStateCache();
   const firstRun = !fs.existsSync(CONFIG_FILE());
@@ -568,6 +611,6 @@ process.stdin.on('data', chunk => {
     else if (m.t === 'menu') { try { menu[m.id]?.(m.value); } catch {} }
   }
 });
-process.stdin.on('end', () => process.exit(0));
+process.stdin.on('end', () => { flushUsage(); process.exit(0); });
 process.on('uncaughtException', e => { log('uncaught', e.stack || e.message); });
 process.on('unhandledRejection', e => { log('unhandled', (e && e.stack) || e); });

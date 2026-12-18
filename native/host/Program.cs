@@ -427,7 +427,7 @@ namespace CapyU
         static void SetTray(string mood, string tip)
         {
             tray.Icon = TrayIcon(mood);
-            tray.Text = tip.Length > 127 ? tip.Substring(0, 127) : tip;   // NotifyIcon.Text max 127 chars on .NET 4.8
+            tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;   // NotifyIcon.Text: the framework throws at >= 64 chars unless it is set through reflection
         }
         static ToolStripMenuItem Item(string key, EventHandler click)
         {
@@ -631,7 +631,9 @@ namespace CapyU
             if (quitting) return;
             quitting = true;
             try { tray.Visible = false; } catch { }
-            try { if (core != null && !core.HasExited) core.Kill(); } catch { }
+            // Let Node flush the pending daily history and cache on stdin EOF.
+            try { if (coreIn != null) coreIn.Close(); } catch { }
+            try { if (core != null && !core.HasExited && !core.WaitForExit(1500)) core.Kill(); } catch { }
             try { if (env != null) { popup.Close(); bar.Close(); } } catch { }
             Application.Exit();
             Environment.Exit(0);

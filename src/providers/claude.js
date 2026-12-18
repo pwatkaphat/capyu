@@ -1,7 +1,7 @@
 // Claude (claude.ai Pro/Max plan limits) — reads the OAuth token Claude Code already saved on this PC.
 // If the access token expires, delegates refresh to Claude Code CLI itself ("claude mcp list") so we never
 // touch or race with Claude Code's rotating refresh token directly.
-const cp = require('child_process');
+const { cliEnabled, refreshClaude } = require('./cli');
 const { http, home, readJsonFile, clampPct, toIso, ProviderError } = require('./util');
 
 const LABELS = {
@@ -16,18 +16,12 @@ let lastCliRefresh = 0;
 let cliRefreshPromise = null;
 
 function refreshViaClaudeCli() {
-  if (process.env.CAPY_NO_CLI_AUTO === '1') return Promise.resolve(false);
+  if (!cliEnabled()) return Promise.resolve(false);
   if (cliRefreshPromise) return cliRefreshPromise;
   if (Date.now() - lastCliRefresh < 10 * 60 * 1000) return Promise.resolve(false);
   lastCliRefresh = Date.now();
-  cliRefreshPromise = new Promise(resolve => {
-    const cmd = process.platform === 'win32' ? 'cmd.exe' : 'claude';
-    const args = process.platform === 'win32' ? ['/d', '/s', '/c', 'claude mcp list'] : ['mcp', 'list'];
-    cp.execFile(cmd, args, { windowsHide: true, timeout: 30000 }, err => {
-      cliRefreshPromise = null;
-      resolve(!err);
-    });
-  });
+  cliRefreshPromise = refreshClaude().then(() => true, () => false)
+    .finally(() => { cliRefreshPromise = null; });
   return cliRefreshPromise;
 }
 

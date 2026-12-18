@@ -44,13 +44,15 @@
     const t = S[L()];
     if (!s.enabled) return t.none;
     if (s.max < 0) return s.errWho ? fmt(t.err, { who: s.errWho }) : t.loading;
+    const pick = Insights.suggest(config, state);
+    if (pick) return titleOf(pick.low.p) + ' ' + pick.low.left + '% → ' + titleOf(pick.best.p) + ' ' + pick.best.left + '% ' + ({ th:'คงเหลือ', en:'left', zh:'剩余' })[L()];
     const w = worstRunout();                                   // will it run out before it resets? that beats a plain % line
     if (w) { const lb = window.I18N ? window.I18N.translate(w.label, L()) : w.label; return `${w.who} · ${lb}: ${w.brief}${w.reset ? ' · ' + w.reset : ''}`; }
     const p = Math.round(s.max);
     return fmt(s.max >= 90 ? t.high : s.max >= 60 ? t.mid : t.ok, { p, who: s.who });
   }
   function say(text, ms = 6500) {
-    if (!text) return;
+    if (!text || Insights.quiet(config)) return;
     $('#bubble-text').textContent = text; $('#bubble').classList.remove('hidden');
     clearTimeout(bubbleTimer); bubbleTimer = setTimeout(() => $('#bubble').classList.add('hidden'), ms);
   }
@@ -59,6 +61,11 @@
     if (m !== mood) { mood = m; el.classList.remove('chill', 'worried', 'panic', 'busy'); el.classList.add(m); }
   }
   function update(initial) {
+    const days = config.activeDays || 0;
+    const unlocked = days >= 7 ? 'crown' : days >= 3 ? 'scarf' : 'classic';
+    const outfit = config.outfit || 'auto';
+    $('#capy').dataset.outfit = outfit === 'auto' || (outfit === 'crown' && days < 7) || (outfit === 'scarf' && days < 3) ? unlocked : outfit;
+    if (Insights.quiet(config)) $('#bubble').classList.add('hidden');
     const s = summary();
     const m = s.max >= 90 ? 'panic' : s.max >= 60 ? 'worried' : (s.loading && !s.anyData) ? 'busy' : 'chill';
     setMood(m);

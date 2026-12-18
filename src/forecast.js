@@ -8,6 +8,7 @@ const fs = require('fs');
 
 const DAY = 86400e3, WEEK = 7 * DAY;
 const BUCKET = 15 * 60e3;           // same resetsAt jitter bucketing as alerts.js
+const { day } = require('./renderer/insights');
 const KEEP_CYCLES = 60, KEEP_DAYS = 100;
 const TARGET_UTIL = 0.85;           // recommend the smallest tier whose peak utilisation stays under this
 const PRICES_ASOF = '2026-12';
@@ -62,6 +63,11 @@ const dayKey = t => new Date(t).toISOString().slice(0, 10);
 function record(history, inst, data, now = Date.now()) {
   if (!history.inst) history.inst = {};
   if (!data || !Array.isArray(data.meters)) return;
+  const stamp = day(new Date(now));
+  if (history.lastActive !== stamp) {
+    history.lastActive = stamp;
+    history.activeDays = (history.activeDays || 0) + 1;
+  }
   const h = history.inst[inst.id] || (history.inst[inst.id] = { meters: {} });
   h.type = inst.type; h.plan = data.plan || ''; h.tier = data.tier || '';
   for (const m of data.meters) {
@@ -77,6 +83,15 @@ function record(history, inst, data, now = Date.now()) {
       c.peak = Math.max(c.peak, m.pct); c.last = now; c.n++;
     }
     if (m.value != null && isFinite(m.value)) { mh.kind = m.kind || 'spend'; mh.unit = m.unit || '$'; mh.vals[dayKey(now)] = Math.round(m.value * 100) / 100; }
+    // Store local calendar days separately from UTC accounting data.
+    if (Number.isFinite(m.pct) || Number.isFinite(m.value)) {
+      const daily = mh.daily ||= {};
+      if (Number.isFinite(m.pct)) daily[stamp] = Math.max(daily[stamp] ?? 0, m.pct);
+      else daily[stamp] = Math.round(m.value * 100) / 100;
+      mh.dailyUnit = Number.isFinite(m.pct) ? '%' : mh.unit;
+      const keys = Object.keys(daily);
+      if (keys.length > KEEP_DAYS) for (const key of keys.sort().slice(0, -KEEP_DAYS)) delete daily[key];
+    }
     // prune
     const ids = Object.keys(mh.cycles);
     if (ids.length > KEEP_CYCLES) ids.sort((a, b) => mh.cycles[a].end - mh.cycles[b].end).slice(0, ids.length - KEEP_CYCLES).forEach(i => delete mh.cycles[i]);

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const cp = require('child_process');
+const { runCli, cliEnabled } = require('./cli');
 
 const TIMEOUT_MS = 15000;
 
@@ -23,6 +23,20 @@ class ProviderError extends Error {
 // Hosts where Node's fetch failed at the network/TLS level but Chromium's stack worked (proxy / antivirus
 // HTTPS inspection). Remember them so later calls go straight to net.fetch instead of failing first (~1 RTT saved).
 const preferNet = new Set();
+// Certificate errors mean something on this PC (antivirus HTTPS scanning, a company proxy) re-signs the traffic and Node
+// does not trust it; the app itself still works once the Windows certificate store is used.
+function netError(detail) {
+  const d = String(detail || '');
+  const err = new ProviderError('เชื่อมต่อไม่ได้: ' + d);
+  if (/SELF_SIGNED|UNABLE_TO_VERIFY|CERT_|ERR_TLS|certificate/i.test(d)) err.hint = 'โปรแกรมป้องกันไวรัสหรือ proxy ดักจับ HTTPS — เปิดแอปผ่าน CapyU.exe (ใช้ใบรับรองของ Windows) หรือยกเว้นโดเมนนี้ในโปรแกรมป้องกันไวรัส';
+  return err;
+}
+// Last line of defence: a provider that never settles must not leave its card "loading" for ever.
+function withDeadline(promise, ms, message = 'ใช้เวลานานเกินไป') {
+  let t;
+  const timeout = new Promise((_, rej) => { t = setTimeout(() => rej(new ProviderError(message, 'กดรีเฟรชอีกครั้ง ถ้ายังเป็นอีกให้เปิดไฟล์ log')), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(t));
+}
 const hostOf = url => { try { return new URL(url).host; } catch { return ''; } };
 
 async function http(url, { method = 'GET', headers = {}, body, raw = false, timeoutMs = TIMEOUT_MS } = {}) {
@@ -48,19 +62,23 @@ async function http(url, { method = 'GET', headers = {}, body, raw = false, time
       try { res = await fetch(url, init); }
       catch (e) {
         if (e.name === 'AbortError') throw new ProviderError('หมดเวลาเชื่อมต่อ');
-        if (!netFetch) throw new ProviderError('เชื่อมต่อไม่ได้: ' + (e.cause?.code || e.cause?.message || e.message));
+        if (!netFetch) throw netError(e.cause?.code || e.cause?.message || e.message);
         try { res = await netFetch(url, init); preferNet.add(host); }
-        catch (e2) { throw new ProviderError('เชื่อมต่อไม่ได้: ' + (e.cause?.code || e.message) + ' / ' + e2.message); }
+        catch (e2) { throw netError((e.cause?.code || e.message) + ' / ' + e2.message); }
       }
     }
   } catch (e) {
+    clearTimeout(t);
     if (e instanceof ProviderError) throw e;
     if (e.name === 'AbortError') throw new ProviderError('หมดเวลาเชื่อมต่อ');
-    throw new ProviderError('เชื่อมต่อไม่ได้: ' + (e.cause?.code || e.cause?.message || e.message));
-  } finally {
-    clearTimeout(t);
+    throw netError(e.cause?.code || e.cause?.message || e.message);
   }
-  const text = await res.text();
+  // The timer must keep running while the body downloads: a server that stalls mid-response used to hang here
+  // forever (the card then sat on "loading" until the app was restarted).
+  let text;
+  try { text = await res.text(); }
+  catch (e) { throw (e.name === 'AbortError' || ctrl.signal.aborted) ? new ProviderError('หมดเวลาเชื่อมต่อ') : netError(e.cause?.code || e.message); }
+  finally { clearTimeout(t); }
   if (!res.ok) {
     let msg = text, code = '';
     try { const j = JSON.parse(text); msg = j.message || j.error?.message || j.error || j.msg || text; code = j.error?.code || j.code || ''; } catch {}
@@ -125,32 +143,15 @@ function getPath(obj, p) {
     .reduce((o, k) => (o == null ? undefined : o[k]), obj);
 }
 
-function execQuiet(cmd, args = [], timeout = 5000) {
-  try {
-    return cp.execFileSync(cmd, args, {
-      encoding: 'utf8',
-      timeout,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-  } catch {
-    return '';
-  }
+async function execQuietAsync(cmd, args = [], timeout = 5000) {
+  try { return (await runCli(cmd, args, { timeout })).trim(); }
+  catch { return ''; }
 }
 
-// Non-blocking variant: the main process (tray / windows / timers) must never freeze on a child process.
-function execQuietAsync(cmd, args = [], timeout = 5000) {
-  return new Promise(resolve => {
-    try {
-      cp.execFile(cmd, args, { encoding: 'utf8', timeout, windowsHide: true, maxBuffer: 1024 * 1024 },
-        (err, stdout) => resolve(err ? '' : String(stdout || '').trim()));
-    } catch { resolve(''); }
-  });
-}
-
+const winCredTimeouts = new Set();
 const winCredCache = new Map(); // target -> Promise<string> (concurrent callers share one PowerShell run)
 function readWinCred(target, { refresh = false } = {}) {
-  if (process.platform !== 'win32' || process.env.CAPY_NO_CLI_AUTO === '1') return Promise.resolve('');
+  if (process.platform !== 'win32' || !cliEnabled()) return Promise.resolve('');
   if (!refresh && winCredCache.has(target)) return winCredCache.get(target);
   const safeTarget = String(target).replace(/'/g, "''");
   const ps = `
@@ -185,14 +186,18 @@ public class CapyWinCred {
 "@
 [CapyWinCred]::Read('${safeTarget}')
 `;
-  const pending = execQuietAsync('powershell', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ps], 20000)
+  // Compiling the helper with Add-Type took ~15 s while Windows was still booting; 20 s was too tight and a timeout
+  // looked exactly like "not logged in". Allow 45 s and remember when it was only a timeout.
+  const t0 = Date.now();
+  const pending = execQuietAsync('powershell.exe', ['-WindowStyle', 'Hidden', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ps], 45000)
     .then(v => {
       const val = v.replace(/\u0000/g, '').trim();
-      if (!val) winCredCache.delete(target); // don't cache a miss — the user may log in later
+      if (!val) { winCredCache.delete(target); if (Date.now() - t0 >= 44000) winCredTimeouts.add(target); } // don't cache a miss — the user may log in later
+      else winCredTimeouts.delete(target);
       return val;
     });
   winCredCache.set(target, pending);
   return pending;
 }
 
-module.exports = { http, home, readJsonFile, clampPct, toIso, monthRange, windowLabel, fmtNum, getPath, execQuiet, execQuietAsync, readWinCred, ProviderError };
+module.exports = { http, home, readJsonFile, clampPct, toIso, monthRange, windowLabel, fmtNum, getPath, execQuietAsync, readWinCred, winCredTimedOut: t => winCredTimeouts.has(t), withDeadline, ProviderError };

@@ -16,6 +16,7 @@
   const isBar = /bar\.html$/i.test(location.pathname);
   window.capy = {
     init: () => inv('init'),
+    history: () => inv('history'),
     forecast: () => inv('forecast'),
     detectProviders: () => inv('detect-providers'),
     refresh: id => inv('refresh', id),

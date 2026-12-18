@@ -4,10 +4,8 @@
 // 3) Official GCP Cloud Monitoring + Service Usage for Gemini API (generativelanguage.googleapis.com)
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
+const { cliEnabled, runCli } = require('./cli');
 const { http, home, readJsonFile, clampPct, toIso, fmtNum, ProviderError } = require('./util');
-const execFileAsync = promisify(execFile);
 
 // OAuth client of the open-source Gemini CLI (installed-app client; its source documents the value as non-secret).
 // The client secret is deliberately NOT stored in this repository (secret scanners flag it). To renew an expired token
@@ -69,7 +67,7 @@ function pacificDayWindow(now = new Date()) {
 }
 
 async function fetchAntigravityQuota() {
-  if (process.env.CAPY_NO_CLI_AUTO === '1') return null;
+  if (!cliEnabled()) return null;
   const installedAgy = process.platform === 'win32' && process.env.LOCALAPPDATA
     ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
     : null;
@@ -80,9 +78,8 @@ async function fetchAntigravityQuota() {
   );
   let result;
   try {
-    const { stdout } = await execFileAsync(agy, ['--print', '/usage', '--output-format', 'json', '--print-timeout', '8s'], {
+    const stdout = await runCli(agy, ['--print', '/usage', '--output-format', 'json', '--print-timeout', '8s'], {
       cwd: home(),
-      windowsHide: true,
       timeout: 12000,
       maxBuffer: 128 * 1024,
     });
@@ -335,8 +332,24 @@ module.exports = {
   ],
   async fetch(settings = {}) {
     const mode = String(settings.mode || 'auto').trim().toLowerCase();
-    const agyQuota = mode === 'api' ? null : await fetchAntigravityQuota();
+    // agy can fail transiently (slow start while Windows boots, a busy machine). Retry once, and if it still fails
+    // fall through to the log / API sources below instead of failing the whole card; only report the agy error if
+    // nothing else produces data.
+    let agyError = null, agyQuota = null;
+    if (mode !== 'api') {
+      for (let attempt = 0; attempt < 2 && !agyQuota; attempt++) {
+        try { agyQuota = await fetchAntigravityQuota(); agyError = null; break; }
+        catch (e) { agyError = e; if (attempt === 0) await new Promise(r => setTimeout(r, 1500)); }
+      }
+    }
     if (agyQuota) return agyQuota;
+    if (agyError) {
+      try { return await this.fetchFallback(settings, mode); }
+      catch (e) { throw (e && /Project ID|ต้องเป็นชื่อ/.test(e.message || '')) ? e : agyError; }
+    }
+    return this.fetchFallback(settings, mode);
+  },
+  async fetchFallback(settings = {}, mode = 'auto') {
 
     const cliNote = 'สถิติจาก log ในเครื่อง · เปิด agy เพื่อดูโควตาจริงด้วย /usage';
     const envProject = (settings.project || process.env.GOOGLE_CLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT_ID || '').trim() || undefined;

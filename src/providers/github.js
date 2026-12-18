@@ -1,6 +1,7 @@
 // GitHub metered usage this month (Actions minutes, Copilot premium requests, …) via the official billing API,
 // with automatic fallback to workflow runs + API rate limit when gh CLI lacks the "user" billing scope.
 const fs = require('fs');
+const { cliEnabled } = require('./cli');
 const path = require('path');
 const { http, home, monthRange, fmtNum, toIso, execQuietAsync, ProviderError } = require('./util');
 
@@ -26,7 +27,7 @@ function readGhUsername() {
 let ghTokenCache = { val: '', ts: 0 };
 const GH_TOKEN_TTL = 30 * 60 * 1000;
 async function readGhToken(force = false) {
-  if (process.env.CAPY_NO_CLI_AUTO === '1') return '';
+  if (!cliEnabled()) return '';
   if (!force && ghTokenCache.val && Date.now() - ghTokenCache.ts < GH_TOKEN_TTL) return ghTokenCache.val;
   const val = await execQuietAsync('gh', ['auth', 'token']);
   ghTokenCache = { val, ts: Date.now() };

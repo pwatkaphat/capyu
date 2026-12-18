@@ -6,7 +6,7 @@ const typeOf = t => catalog.find(c => c.type === t) || { name: t, color: '#888',
 const titleOf = inst => (inst.settings?.label || '').trim() || (inst.type === 'custom' && inst.settings?.title) || typeOf(inst.type).name;
 
 function render() {
-  const list = config.providers.filter(p => p.enabled);
+  const list = config.providers.filter(p => p.enabled && !config.barHidden?.includes(p.id));
   const el = document.getElementById('items');
   if (!list.length) el.innerHTML = '<span class="empty">CapyU</span>';
   else el.innerHTML = list.map(inst => {

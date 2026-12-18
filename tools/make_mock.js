@@ -30,11 +30,17 @@ const js = `const __now = Date.now(), __iso = x => new Date(__now + x).toISOStri
 const P = Number(new URLSearchParams(location.search).get('p') || 76);
 const VIEW = new URLSearchParams(location.search).get('v');
 const LANG = new URLSearchParams(location.search).get('l') || 'th';
+const previewConfig = Object.assign(${JSON.stringify(config)}, {langResolved:LANG, activeDays:5, usdRate:35});
+const previewState = ${JSON.stringify(state).replace('"__P__"', 'P').replace(/"@@(.*?)@@"/g, '__iso($1)')};
+for(const st of Object.values(previewState)) st.updatedAt = st.error ? undefined : __now;
 window.capy = {
-  init: async () => ({ catalog: ${JSON.stringify(c)}, config: Object.assign(${JSON.stringify(config)}, { langResolved: LANG }), state: ${JSON.stringify(state).replace('"__P__"', 'P').replace(/"@@(.*?)@@"/g, '__iso($1)')}, icons: {}, version: ${JSON.stringify(pkg.version)} }),
+  init: async () => ({ catalog: ${JSON.stringify(c)}, config: previewConfig, state: previewState, icons: {}, version: ${JSON.stringify(pkg.version)} }),
   detectProviders: async () => ({ config: ${JSON.stringify(config)}, added: [] }),
   refresh: async () => ({}), saveProvider: async () => (${JSON.stringify(config)}), removeProvider: async () => (${JSON.stringify(config)}), moveProvider: async () => (${JSON.stringify(config)}),
-  savePrefs: async () => (${JSON.stringify(config)}), onState: () => {}, onIcons: () => {}, onConfig: () => {},
+  savePrefs: async prefs => Object.assign(previewConfig,prefs), onState: () => {}, onIcons: () => {}, onConfig: () => {},
+  history: async () => Object.fromEntries(['claude-1','chatgpt-1'].map((id,j)=>[id,{ meters: {
+    demo: { label: previewState[id].data.meters[0].label, dailyUnit:'%', daily:Object.fromEntries(Insights.dates(90).map((key,i)=>[key,Math.round(50+25*Math.sin(i*0.6+j)+i%15)])) }
+  }}])),
   forecast: async () => ({ asOf: '2026-12', now: __now, items: [], totals: {} }), petClick() {}, petMenu() {}, petMove() {}, petDrop() {},
   pickIcon: async () => ({}), resetIcon: async () => ({}),
   barSize: () => {}, barClick: () => {}, barMenu: () => {}, openLog: () => {}, testNotify: () => {},

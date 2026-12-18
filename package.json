@@ -1,11 +1,12 @@
 {
   "name": "capy-u",
-  "version": "1.11.0",
+  "version": "1.12.1",
   "description": "Windows 11 Fluent tray popup showing AI & dev-service usage (Claude, ChatGPT, Gemini, OpenRouter, DeepSeek, Vercel, GitHub, Supabase)",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node tools/test_providers.js",
+    "test": "node tools/test_providers.js && node --test tools/test_capyu.js",
+    "test:ui": "electron tools/test_ui.js",
     "sprites": "python3 tools/make_sprites.py assets",
     "dist": "electron-builder --win portable --x64",
     "dist:setup": "electron-builder --win nsis --x64"

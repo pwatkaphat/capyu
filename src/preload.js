@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('capy', {
   init: () => ipcRenderer.invoke('init'),
+  history: () => ipcRenderer.invoke('history'),
   forecast: () => ipcRenderer.invoke('forecast'),
   detectProviders: () => ipcRenderer.invoke('detect-providers'),
   refresh: id => ipcRenderer.invoke('refresh', id),

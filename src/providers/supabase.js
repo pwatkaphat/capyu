@@ -2,7 +2,7 @@
 // directly — database size, file storage size and monthly active users — with read-only SQL via the official API.
 const fs = require('fs');
 const path = require('path');
-const { http, home, fmtNum, readWinCred, ProviderError } = require('./util');
+const { http, home, fmtNum, readWinCred, winCredTimedOut, ProviderError } = require('./util');
 
 const API = 'https://api.supabase.com/v1';
 const MB = 1024 * 1024;
@@ -50,6 +50,7 @@ module.exports = {
   detect() { return readCliToken().then(t => !!t); },
   async fetch(settings = {}, secrets = {}) {
     const token = (secrets && secrets.token) || await readCliToken();
+    if (!token && winCredTimedOut('Supabase CLI:supabase')) throw new ProviderError('อ่าน token จาก Windows Credential Manager ไม่ทัน (เครื่องกำลังช้า)', 'กดรีเฟรชอีกครั้งได้เลย — ไม่ต้องใส่ token ใหม่');
     if (!token) throw new ProviderError('ยังไม่ได้ใส่ token', 'รัน "supabase login" หรือกด ⚙ ใส่ access token จาก supabase.com/dashboard/account/tokens');
     const headers = { Authorization: `Bearer ${token}` };
     let projects;

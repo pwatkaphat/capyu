@@ -43,4 +43,4 @@ function catalog() {
   return list.map(p => ({ type: p.type, name: p.name, color: p.color, glyph: p.glyph, description: p.description, fields: p.fields, icon: bundledIcon(p) }));
 }
 
-module.exports = { list, byType, catalog, bundledIcon };
+module.exports = { list, byType, catalog, bundledIcon, withDeadline: require('./util').withDeadline };

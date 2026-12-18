@@ -10,6 +10,24 @@ No server, no account, no fees. CapyU only makes **read-only** calls to each pro
 
 *Screenshots use made-up demo data.*
 
+## Background CLI commands in v1.12.1
+
+Automatic quota checks stay enabled by default. CapyU requests hidden windows and closes CLI input immediately. If a terminal still appears, turn off **Settings → General → Allow background CLI commands**. This blocks new provider commands even during manual refresh and after restart. It lets existing commands finish.
+
+API and local file reads still work. Live AGY quota, Claude CLI renewal, GitHub CLI authentication and PowerShell access to Supabase credentials require the switch. Some services may need a manually supplied token. Enable the switch and refresh to resume.
+
+## Using v1.12.0
+
+Open ⚙ and choose **History · Weekly · Wallet · Options**.
+
+- **History** charts local daily peak percentages or the last numeric value for non-percent meters over 7, 30 or 90 days. Hover for values. Daily tracking starts with this version. Gaps indicate missing samples.
+- **Weekly** compares averages for the previous seven days and the latest seven including today, excluding missing days. History follows the card. Add a new card for a separate account history.
+- **Wallet** treats enabled cards' billing amounts as monthly. Use ✎ to enter ฿700 or $20 and set a manual THB per USD rate to include dollars. Plain numbers count as THB. The annual estimate is 12 times the monthly sum.
+- **Options** supports overnight quiet hours, a one-hour pause, taskbar selection and Capy outfits. The scarf and crown unlock after three and seven days with successful reads. JSON backups include general and display preferences only. Accounts, connections, credentials and history stay on the device.
+- **Main view** shows last successful refresh per card and an allowance through local midnight proportional to remaining cycle time. When an AI quota falls to 10% or less, Capy suggests an alternative with at least 30% left using fresh Claude, ChatGPT or Gemini AGY CLI data. No automatic switching or prompt forwarding.
+
+Run `npm test` for offline provider and regression tests. Run `npm run test:ui` for the mock Electron popup, taskbar and pet.
+
 ## Download
 
 Grab `CapyU-<version>.exe` from [Releases](../../releases/latest) and double-click it. It unpacks once to `%LOCALAPPDATA%\CapyU`. The exe is **not code-signed**, so SmartScreen may warn: *More info → Run anyway*. Check it against the `.sha256` file if you like.

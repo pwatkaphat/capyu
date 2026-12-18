@@ -3,6 +3,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, safeStorag
 const path = require('path');
 const fs = require('fs');
 const providers = require('./providers');
+const { setCliEnabled } = require('./providers/cli');
 const I18N = require('./renderer/i18n.js');
 // config.lang: 'auto' (Windows UI language) | 'th' | 'en' | 'zh'. Source strings are Thai; I18N translates at the edges.
 const curLang = () => (config && config.lang && config.lang !== 'auto' ? config.lang : (() => { const l = (app.getLocale() || 'en').slice(0, 2); return l === 'th' || l === 'zh' ? l : 'en'; })());
@@ -109,29 +110,51 @@ function loadStateCache() {
 }
 
 // ---------- usage history (powers the plan forecast; numbers only) ----------
+const Insights = require('./renderer/insights');
 const forecast = require('./forecast');
 const HIST_FILE = () => path.join(DATA(), 'usage-history.json');
 const rates = forecast.createRateTracker();
+let lastDays = 0;
 let history = null, histTimer = null;
 function loadHistory() { if (!history) history = forecast.load(HIST_FILE()); return history; }
 function recordHistory(inst, data) {
   try { forecast.annotateRates(rates, inst, data, Date.now()); } catch (e) { log('rates', e.message); }
   try { forecast.record(loadHistory(), inst, data, Date.now()); } catch (e) { log('history', e.message); }
-  if (histTimer) return;
-  histTimer = setTimeout(() => { histTimer = null; try { fs.mkdirSync(DATA(), { recursive: true }); forecast.save(HIST_FILE(), history); } catch {} }, 120000);
+  if (history && history.activeDays !== lastDays) {
+    lastDays = history.activeDays;
+    sendAll('config', publicConfig());
+  }
+  if (!histTimer) histTimer = setTimeout(saveHistory, 120000);
+}
+
+function saveHistory() {
+  clearTimeout(histTimer);
+  histTimer = null;
+  if (!history) return;
+  try {
+    fs.mkdirSync(DATA(), { recursive: true });
+    forecast.save(HIST_FILE(), history);
+  } catch (e) { log('history', e.message); }
+}
+
+function flushUsage() {
+  if (histTimer) saveHistory();
+  if (stateSaveTimer) saveStateCache();
 }
 
 function saveStateCacheSoon() {
-  if (stateSaveTimer) return;
-  stateSaveTimer = setTimeout(() => {
-    stateSaveTimer = null;
-    try {
-      const out = {};
-      for (const [id, v] of Object.entries(state)) if (v?.data) out[id] = { data: v.data, updatedAt: v.updatedAt };
-      fs.mkdirSync(DATA(), { recursive: true });
-      fs.writeFileSync(STATE_FILE(), JSON.stringify(out));
-    } catch {}
-  }, 3000);
+  if (!stateSaveTimer) stateSaveTimer = setTimeout(saveStateCache, 3000);
+}
+
+function saveStateCache() {
+  clearTimeout(stateSaveTimer);
+  stateSaveTimer = null;
+  try {
+    const out = {};
+    for (const [id, v] of Object.entries(state)) if (v?.data) out[id] = { data: v.data, updatedAt: v.updatedAt };
+    fs.mkdirSync(DATA(), { recursive: true });
+    fs.writeFileSync(STATE_FILE(), JSON.stringify(out));
+  } catch {}
 }
 
 // ---------- auto-start (portable build runs from a temp folder, so point at the real exe) ----------
@@ -263,6 +286,7 @@ function titleOf(inst) {
   return p?.title?.(inst.settings || {}) || p?.name || inst.type;
 }
 function checkAlerts(inst, data) {
+  if (Insights.quiet(config)) return;
   const tiers = parseRemainTiers(config.notifyRemain);
   if (!tiers.length || !Notification.isSupported()) return;
   for (const m of data?.meters || []) {
@@ -289,6 +313,7 @@ function checkAlerts(inst, data) {
   }
 }
 function checkRunout(inst, data) {
+  if (Insights.quiet(config)) return;
   if (config.notifyRunout === false) return;
   const now = Date.now();
   for (const m of data?.meters || []) {
@@ -305,6 +330,7 @@ function checkRunout(inst, data) {
   }
 }
 function checkBillingAlert(inst, data) {
+  if (Insights.quiet(config)) return;
   if (!inst || !inst.enabled || !Notification.isSupported()) return;
   const days = parseBillingDays(config.notifyBillingDays);
   if (!days.length) return;
@@ -353,16 +379,19 @@ function intervalMsFor(inst) {
 
 async function refreshOne(inst, secretsAll, { manual = false } = {}) {
   const p = providers.byType[inst.type];
-  if (!p) return;
+  if (!p || !inst.enabled) return;
   if (state[inst.id]?.loading) return;
   const now = Date.now();
   if (!manual && (backoffUntil.get(inst.id) || 0) > now) return;
   lastAttempt.set(inst.id, now);
   const t0 = Date.now();
-  state[inst.id] = { ...(state[inst.id] || {}), loading: true };
+  // The pending object identifies this request even if the same ID is reused.
+  const pending = { ...state[inst.id], loading: true };
+  state[inst.id] = pending;
   push();
   try {
-    const data = await p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {});
+    const data = await providers.withDeadline(p.fetch(inst.settings || {}, (secretsAll || loadSecrets())[inst.id] || {}), 120000);
+    if (state[inst.id] !== pending) return;
     backoffUntil.delete(inst.id);
     state[inst.id] = { loading: false, data, error: null, hint: null, updatedAt: Date.now() };
     log('ok', inst.type, inst.id, `took=${Date.now() - t0}ms`, (data.meters || []).map(m => `${m.label}=${m.pct == null ? (m.detail || '-') : Math.round(m.pct)}`).join(' | '));
@@ -372,10 +401,11 @@ async function refreshOne(inst, secretsAll, { manual = false } = {}) {
     checkBillingAlert(inst, data);
     saveStateCacheSoon();
   } catch (e) {
+    if (state[inst.id] !== pending) return;
     if (e.status === 429 || /Rate Limit|429/i.test(e.message || '')) {
       backoffUntil.set(inst.id, Date.now() + 3 * 60 * 1000);
     }
-    state[inst.id] = { ...(state[inst.id] || {}), loading: false, error: e.message || String(e), hint: e.hint || '', updatedAt: Date.now() };
+    state[inst.id] = { ...(state[inst.id] || {}), loading: false, error: e.message || String(e), hint: e.hint || '', attemptedAt: Date.now() };
     log('ERR', inst.type, inst.id, e.message || String(e), e.hint ? '(' + e.hint + ')' : '', e.stack && !e.hint ? e.stack.split('\n')[1] : '');
   }
   push();
@@ -530,7 +560,9 @@ function createPet() {
   });
   pet.setAlwaysOnTop(true, 'screen-saver');
   pet.loadFile(path.join(__dirname, 'renderer', 'pet.html'));
-  pet.once('ready-to-show', () => { placePet(); pet.showInactive(); });
+  const showIt = () => { if (pet && !pet.isDestroyed() && !pet.isVisible()) { placePet(); pet.showInactive(); } };
+  pet.once('ready-to-show', showIt);
+  pet.webContents.once('did-finish-load', () => setTimeout(showIt, 400));   // transparent windows sometimes never fire ready-to-show
   pet.on('closed', () => { pet = null; });
 }
 function destroyPet() { if (pet && !pet.isDestroyed()) pet.destroy(); pet = null; }
@@ -576,6 +608,8 @@ function createTray() {
       { label: 'รีเฟรชตอนนี้', click: () => refreshAll({ manual: true }) },
       { label: 'แสดงแถบบน Taskbar', type: 'checkbox', checked: config.showBar !== false,
         click: m => { config.showBar = m.checked; saveConfig(config); m.checked ? createBar() : destroyBar(); sendAll('config', publicConfig()); } },
+      { label: tr('แสดงตัว Capy บนหน้าจอ'), type: 'checkbox', checked: config.showPet !== false,
+        click: m => { config.showPet = m.checked; saveConfig(config); m.checked ? createPet() : destroyPet(); sendAll('config', publicConfig()); } },
       { label: 'เปิดไฟล์ log', click: () => shell.openPath(path.join(LOG_DIR(), 'capy-log.txt')) },
       { type: 'separator' },
       { label: 'เปิดพร้อม Windows', type: 'checkbox', checked: getAutoStart(),
@@ -593,6 +627,7 @@ function publicConfig() {
   return {
     ...config,
     autoStart: getAutoStart(),
+    activeDays: loadHistory().activeDays || 0,
     langResolved: curLang(),
     providers: config.providers.map(p => ({
       ...p,
@@ -602,6 +637,7 @@ function publicConfig() {
   };
 }
 
+ipcMain.handle('history', () => loadHistory().inst || {});
 ipcMain.handle('forecast', () => forecast.estimateAll(loadHistory(), config, state, Date.now()));
 ipcMain.handle('init', () => ({ catalog: providers.catalog(), config: publicConfig(), state, icons: iconMap(), version: app.getVersion() }));
 ipcMain.handle('pick-icon', async (_e, id) => {
@@ -652,7 +688,9 @@ ipcMain.handle('save-provider', async (_e, inst, secretPatch) => {
     saveSecrets(s);
   }
   backoffUntil.delete(clean.id);
-  if (clean.enabled) { checkBillingAlert(clean, state[clean.id]?.data); refreshOne(clean, null, { manual: true }); } else { delete state[clean.id]; push(); }
+  delete state[clean.id];
+  saveStateCache();
+  if (clean.enabled) { checkBillingAlert(clean, null); refreshOne(clean, null, { manual: true }); } else push();
   pushIcons();
   sendAll('config', publicConfig());
   return publicConfig();
@@ -662,7 +700,10 @@ ipcMain.handle('remove-provider', (_e, id) => {
   saveConfig(config);
   const s = loadSecrets(); delete s[id]; saveSecrets(s);
   if (loadIcons()['user:' + id]) { delete icons['user:' + id]; saveIcons(); }
-  delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); forecast.forget(loadHistory(), id); push();
+  delete state[id]; lastAttempt.delete(id); backoffUntil.delete(id); forecast.forget(loadHistory(), id);
+  saveStateCache();
+  saveHistory();
+  push();
   sendAll('config', publicConfig());
   return publicConfig();
 });
@@ -676,6 +717,11 @@ ipcMain.handle('move-provider', (_e, id, dir) => {
   return publicConfig();
 });
 ipcMain.handle('save-prefs', (_e, prefs) => {
+  Object.assign(config, Insights.options(prefs));
+  if (typeof prefs.allowCli === 'boolean') {
+    config.allowCli = prefs.allowCli;
+    setCliEnabled(config.allowCli);
+  }
   if (prefs.refreshFastMinutes !== undefined) config.refreshFastMinutes = Math.max(1, Number(prefs.refreshFastMinutes) || 1);
   if (prefs.refreshSlowMinutes !== undefined) config.refreshSlowMinutes = Math.max(1, Number(prefs.refreshSlowMinutes) || 10);
   if (prefs.notifyRemain !== undefined) {
@@ -728,6 +774,7 @@ ipcMain.on('bar-menu', () => {
     { type: 'separator' },
     { label: 'รีเซ็ตตำแหน่งแถบ', click: () => { delete config.barLeft; saveConfig(config); placeBar(); } },
     { label: 'ซ่อนแถบบน Taskbar', click: () => { config.showBar = false; saveConfig(config); destroyBar(); sendAll('config', publicConfig()); } },
+    { label: tr('แสดงตัว Capy บนหน้าจอ'), type: 'checkbox', checked: config.showPet !== false, click: m => { config.showPet = m.checked; saveConfig(config); m.checked ? createPet() : destroyPet(); sendAll('config', publicConfig()); } },
     { label: 'เปิดไฟล์ log', click: () => shell.openPath(path.join(LOG_DIR(), 'capy-log.txt')) },
     { type: 'separator' },
     { label: 'ออก', click: () => { app.isQuitting = true; app.quit(); } },
@@ -740,11 +787,12 @@ ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExt
 
 // ---------- boot ----------
 app.on('second-instance', () => toggle(true));
-app.on('before-quit', () => { clearInterval(timer); clearInterval(barTopTimer); });
+app.on('before-quit', () => { flushUsage(); clearInterval(timer); clearInterval(barTopTimer); });
 app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('th.co.robocloud.capyu');
   log('boot ready', Math.round(process.uptime() * 1000) + 'ms');
   config = loadConfig();
+  setCliEnabled(config.allowCli);
   billingAlerts = loadBillingAlerts();
   loadStateCache();            // last known numbers → cards are filled the moment the popup opens
   const firstRun = !fs.existsSync(CONFIG_FILE());

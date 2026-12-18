@@ -36,35 +36,10 @@ function ago(ts) {
   const m = Math.round((Date.now() - ts) / 60000);
   return m < 1 ? 'อัปเดตเมื่อกี้' : `อัปเดต ${m} นาทีที่แล้ว`;
 }
-const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-function billingInfo(spec) {
-  const s = String(spec ?? '').trim();
-  if (!s) return null;
-  const now = new Date();
-  const ty = now.getFullYear(), tm = now.getMonth(), td = now.getDate();
-  const todayMs = new Date(ty, tm, td).getTime();
-  let y, m, d;
-  if (/^\d{1,2}$/.test(s)) {
-    const day = Number(s);
-    if (day < 1 || day > 31) return null;
-    y = ty; m = tm; d = Math.min(day, new Date(y, m + 1, 0).getDate());
-    if (new Date(y, m, d).getTime() < todayMs) {
-      m += 1; if (m > 11) { m = 0; y += 1; }
-      d = Math.min(day, new Date(y, m + 1, 0).getDate());
-    }
-  } else {
-    const mt = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (mt) { y = Number(mt[1]); m = Number(mt[2]) - 1; d = Number(mt[3]); }
-    else { const dt = new Date(s); if (isNaN(dt.getTime())) return null; y = dt.getFullYear(); m = dt.getMonth(); d = dt.getDate(); }
-  }
-  const daysLeft = Math.round((new Date(y, m, d).getTime() - todayMs) / 86400000);
-  if (daysLeft < 0) return null;
-  return { daysLeft, thaiDate: `${d} ${THAI_MONTHS[m]}` };
-}
 function billingHtml(inst, data) {
   const spec = (inst.settings?.billingDate || '').trim() || data?.billingDate || '';
-  const info = billingInfo(spec);
-  if (!info) return '';
+  const info = Billing.resolveNextBillingDate(spec);
+  if (!info || info.daysLeft < 0) return '';
   const amt = (inst.settings?.billingAmount || '').trim() || data?.billingAmount || '';
   const cls = info.daysLeft <= 1 ? 'bill bad' : info.daysLeft <= 5 ? 'bill warn' : 'bill';
   const when = info.daysLeft === 0 ? 'ครบกำหนดวันนี้!' : info.daysLeft === 1 ? 'พรุ่งนี้!' : `อีก ${info.daysLeft} วัน`;
@@ -145,7 +120,7 @@ function renderMain() {
     $('#view-main').innerHTML = `<div class="empty">ยังไม่ได้เลือกบริการ<br>กด ⚙ แล้ว “+ เพิ่ม” ได้เลย</div>`;
     return;
   }
-  $('#view-main').innerHTML = list.map(inst => {
+  $('#view-main').innerHTML = Dashboard.suggestion() + list.map(inst => {
     const t = typeOf(inst.type);
     const st = state[inst.id] || { loading: true };
     const cardMax = Math.max(-1, ...(st.data?.meters || []).map(m => (m.pct == null ? -1 : m.pct)));
@@ -165,12 +140,14 @@ function renderMain() {
             ? `ยอดลด ${new Date(m.nextDropAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
             : countdown(m.resetsAt))}${ro && ro.short && !m.nextDropAt ? `<i class="abs"> · ${esc(ro.short)}</i>` : ''}</span></div>
           ${runoutHtml(ro)}
+          ${Dashboard.allowance(st,inst,m)}
         </div>`; }).join('');
       if (st.data.note) body += `<div class="note">${esc(st.data.note)}</div>`;
     }
     if (st.error) body += `<div class="err">⚠ ${esc(st.error)}</div>${st.hint ? `<div class="err-hint">${linkify(esc(st.hint))}</div>` : ''}`;
     if (!st.data && !st.error) body = `<div class="loading"><span class="spin">◐</span> กำลังโหลด…</div>`;
     if (!folded) body += billingHtml(inst, st.data);
+    body += Dashboard.stamp(st,inst);
     return `
       <div class="${cls}" style="--svc:${t.color === '#f2f2f2' ? 'var(--text)' : t.color}">
         <div class="card-head">
@@ -208,6 +185,7 @@ async function loadForecast() {
 }
 function renderSettings() {
   const el = $('#view-settings');
+  if (view === 'dashboard') return Dashboard.draw();
   if (view === 'forecast') {
     el.innerHTML = forecastData ? runoutPanel() + window.FU.render(config.langResolved || 'th', forecastData, {
       titleOf, glyphHtml, instById: id => config.providers.find(p => p.id === id), color: inst => typeOf(inst.type).color || '#60cdff',
@@ -252,7 +230,8 @@ function renderSettings() {
     return;
   }
   el.innerHTML = `
-    <button class="big-btn" data-forecast>${esc(window.FU.t(config.langResolved || 'th', 'open'))}</button>
+    <button class="big-btn" data-dash="open">${Dashboard.title()}</button>
+    <button class="big-btn ghost" data-forecast>${esc(window.FU.t(config.langResolved || 'th', 'open'))}</button>
     <div class="sec-title">บริการที่แสดง</div>
     ${config.providers.map((p, i) => `
       <div class="row-item ${p.enabled ? '' : 'off'}">
@@ -274,6 +253,8 @@ function renderSettings() {
     <div class="pref"><span>เปิดพร้อม Windows</span><input type="checkbox" class="px-check" id="pref-auto" ${config.autoStart ? 'checked' : ''}></div>
     <div class="pref"><span>ปักหมุด (ไม่ซ่อนเมื่อคลิกที่อื่น · ลากหัวเพื่อย้าย)</span><input type="checkbox" class="px-check" id="pref-pin" ${config.pinned ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงแถบบน Taskbar (ลาก ⋮ เลื่อน · คลิกขวาเปิดเมนู)</span><input type="checkbox" class="px-check" id="pref-bar" ${config.showBar !== false ? 'checked' : ''}></div>
+    <label class="pref"><span>อนุญาตให้เรียก CLI เบื้องหลัง</span><input type="checkbox" class="px-check" id="pref-cli" ${config.allowCli !== false ? 'checked' : ''}></label>
+    <div class="dash-note">ถ้า Terminal เด้ง ให้ปิดตัวเลือกนี้ บางบริการอาจต้องใช้โทเคนหรือแสดงได้เฉพาะข้อมูลในเครื่อง</div>
     <div class="pref"><span>เตือนเมื่อคาดว่าจะหมดก่อนรีเซ็ต</span><input type="checkbox" class="px-check" id="pref-runout" ${config.notifyRunout !== false ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงตัว Capy (pet) บนหน้าจอ (คลิก = เปิด · ลากย้าย · คลิกขวา = เมนู)</span><input type="checkbox" class="px-check" id="pref-pet" ${config.showPet !== false ? 'checked' : ''}></div>
     <div class="btn-wrap">
@@ -318,6 +299,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button, a, input[type=checkbox]');
   if (!b) return;
   const d = b.dataset;
+  if (d.dash) return Dashboard.click(d.dash);
   if (b.id === 'btn-close') return capy.hide();
   if (b.id === 'btn-refresh') { capy.refresh(); return; }
   if (b.id === 'btn-settings') { clearConfirm(); view = view === 'main' ? 'settings' : 'main'; return render(); }
@@ -348,7 +330,7 @@ document.addEventListener('click', async e => {
   if (d.back !== undefined) {
     clearConfirm();
     if (view === 'edit' && editing?.fromMain) view = 'main';
-    else view = view === 'forecast' ? 'settings' : view === 'edit' && !editing?.isNew ? 'settings' : view === 'edit' ? 'pick' : view === 'pick' ? 'settings' : 'main';
+    else view = ['dashboard','forecast'].includes(view) ? 'settings' : view === 'edit' && !editing?.isNew ? 'settings' : view === 'edit' ? 'pick' : view === 'pick' ? 'settings' : 'main';
     return render();
   }
   if (d.forecast !== undefined) { clearConfirm(); view = 'forecast'; forecastData = null; render(); return loadForecast(); }
@@ -409,11 +391,20 @@ document.addEventListener('click', async e => {
       else { settings[f.key] = f.type === 'number' && v !== '' ? Number(v) : v; if (f.required && !v) missing.push(f.label); }
     }
     if (missing.length) { alertBox('ยังไม่ได้กรอก: ' + missing.join(', ')); return; }
+    if (settings.billingDate && !Billing.resolveNextBillingDate(settings.billingDate)) {
+      const field = $('[data-f="billingDate"]');
+      field.focus();
+      field.setCustomValidity(I18N.translate('กรอกวันที่ที่มีจริงในรูป YYYY-MM-DD หรือเลข 1–31', config.langResolved));
+      field.reportValidity();
+      field.oninput = () => field.setCustomValidity('');
+      return;
+    }
     config = await capy.saveProvider({ ...inst, settings }, secrets);
     view = 'main'; return render();
   }
   if (b.id === 'pref-auto') { config = await capy.savePrefs({ autoStart: b.checked }); return; }
   if (b.id === 'pref-pin') { config = await capy.savePrefs({ pinned: b.checked }); return render(); }
+  if (b.id === 'pref-cli') { config = await capy.savePrefs({ allowCli: b.checked }); return; }
   if (b.id === 'pref-runout') { config = await capy.savePrefs({ notifyRunout: b.checked }); return; }
   if (b.id === 'pref-pet') { config = await capy.savePrefs({ showPet: b.checked }); return; }
   if (b.id === 'pref-bar') { config = await capy.savePrefs({ showBar: b.checked }); return; }
@@ -430,6 +421,7 @@ document.addEventListener('click', async e => {
   if (b.id === 'pref-log') return capy.openLog();
 });
 document.addEventListener('change', async e => {
+  if (view === 'dashboard') return Dashboard.change(e.target);
   if (e.target.id === 'pref-lang') { config = await capy.savePrefs({ lang: e.target.value }); window.I18N_DOM.setLang(config.langResolved); return; }
   if (e.target.id === 'pref-refresh-fast') config = await capy.savePrefs({ refreshFastMinutes: Number(e.target.value) });
   if (e.target.id === 'pref-refresh-slow') config = await capy.savePrefs({ refreshSlowMinutes: Number(e.target.value) });
@@ -438,6 +430,13 @@ document.addEventListener('change', async e => {
     e.target.value = (config.notifyRemain || []).join(', ');
   }
   if (e.target.id === 'pref-billdays') {
+    if (!Billing.validDays(e.target.value)) {
+      e.target.value = (config.notifyBillingDays || []).join(', ');
+      e.target.setCustomValidity(I18N.translate('ใช้จำนวนเต็ม 0–60 คั่นด้วยจุลภาค', config.langResolved));
+      e.target.reportValidity();
+      e.target.oninput = () => e.target.setCustomValidity('');
+      return;
+    }
     config = await capy.savePrefs({ notifyBillingDays: e.target.value });
     e.target.value = (config.notifyBillingDays || []).join(', ');
   }
