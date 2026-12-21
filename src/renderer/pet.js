@@ -90,7 +90,7 @@
   // ---- input: click / double-click / drag / right-click ----
   const el = $('#capy');
   el.addEventListener('pointerenter', () => {
-    if (!dragging && !down && mood === 'chill' && el.dataset.action !== 'pat') react('wave', 1250);
+    if (!dragging && !down && mood === 'chill' && el.dataset.action !== 'pat') react('wave', 1280);
   });
   el.addEventListener('lostpointercapture', () => {
     capy.petCapture?.(false);
@@ -116,9 +116,9 @@
     const wasDrag = dragging; down = null; dragging = false; el.classList.remove('drag');
     capy.petCapture?.(false);
     try { el.releasePointerCapture(e.pointerId); } catch {}
-    if (wasDrag) { capy.petDrop(); hop(); return; }
+    if (wasDrag) { capy.petDrop(); react('jump', 910); hop(); return; }
     const now = Date.now();
-    if (now - lastClick < 380) { lastClick = 0; react('pat', 1800); hop(); for (let i = 0; i < 3; i++) setTimeout(() => fx(pick(['💕', '✨', '🍊'])), i * 140); say(pick(S[L()].pat), 3500); return; }
+    if (now - lastClick < 380) { lastClick = 0; react('pat', 1820); hop(); for (let i = 0; i < 3; i++) setTimeout(() => fx(pick(['💕', '✨', '🍊'])), i * 140); say(pick(S[L()].pat), 3500); return; }
     lastClick = now; hop();
     setTimeout(() => { if (lastClick === now) { lastClick = 0; say(statusLine(summary()), 5000); capy.petClick(); } }, 390);
   });
@@ -134,7 +134,7 @@
   setInterval(() => { if (!document.hidden) chatter(); }, 17 * 60 * 1000);
   setInterval(refreshForecast, 30 * 60 * 1000);
   setInterval(() => {
-    if (!document.hidden && !down && !el.dataset.action && mood === 'chill' && !el.matches(':hover')) react('sleep', 7500);
+    if (!document.hidden && !down && !el.dataset.action && mood === 'chill' && !el.matches(':hover')) react('sleep', 7600);
   }, 60000);
 
   capy.init().then(init => {
