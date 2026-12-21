@@ -9,6 +9,8 @@
   // [thai, english, chinese]
   const EXACT = [
     // ---- UI chrome ----
+    ['ขนาดตัว Capy', 'Capy size', 'Capy 大小'],
+    ['แสดง Capy', 'Show Capy', '显示 Capy'], ['ซ่อน Capy', 'Hide Capy', '隐藏 Capy'],
     ['กำลังโหลด…', 'Loading…', '加载中…'], ['กำลังโหลด', 'Loading', '加载中'],
     ['รีเฟรช', 'Refresh', '刷新'], ['ตั้งค่า', 'Settings', '设置'], ['ปักหมุดไว้บนจอ', 'Pin on screen', '固定在屏幕上'], ['ซ่อน', 'Hide', '隐藏'],
     ['คลิกขวาที่ไอคอนเพื่อออก', 'Right-click the tray icon to quit', '右键托盘图标可退出'],

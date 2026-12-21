@@ -512,7 +512,10 @@ textarea.px-input { resize: vertical; min-height: 74px; }
 #usd-rate { width:94px; }
 .dash-switch { margin-bottom:8px; font-size:12px; background:rgba(var(--accent-rgb),.1); padding:9px; border-left:3px solid var(--accent); border-radius:4px; overflow-wrap:anywhere; }
 
-#ask-capy, #quick-chat button {
+#btn-pet { display:flex; align-items:center; gap:5px; white-space:nowrap; padding:3px 6px; border-radius:6px; }
+#btn-pet img { width:18px; height:18px; }
+#foot-left { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#btn-pet, #ask-capy, #quick-chat button {
   background:transparent; border:0; color:var(--accent); cursor:pointer; font:inherit;
 }
 #quick-chat {
@@ -526,7 +529,7 @@ textarea.px-input { resize: vertical; min-height: 74px; }
 #quick-chat header { font-size:16px; }
 #quick-chat small { color:var(--muted); }
 #quick-chat button { padding:5px 7px; border-radius:8px; }
-#quick-chat button:hover, #ask-capy:hover { background:var(--card-hover); }
+#btn-pet:hover, #quick-chat button:hover, #ask-capy:hover { background:var(--card-hover); }
 #quick-chat section { flex:1; overflow:auto; user-select:text; position:relative; }
 #quick-chat p { white-space:pre-line; overflow-wrap:anywhere; padding:10px 12px; margin:0 12px 10px 0;
   border-radius:4px 14px 14px; background:var(--card); width:fit-content; max-width:94%; }

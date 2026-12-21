@@ -262,6 +262,7 @@ function renderSettings() {
     <div class="dash-note">ถ้า Terminal เด้ง ให้ปิดตัวเลือกนี้ บางบริการอาจต้องใช้โทเคนหรือแสดงได้เฉพาะข้อมูลในเครื่อง</div>
     <div class="pref"><span>เตือนเมื่อคาดว่าจะหมดก่อนรีเซ็ต</span><input type="checkbox" class="px-check" id="pref-runout" ${config.notifyRunout !== false ? 'checked' : ''}></div>
     <div class="pref"><span>แสดงตัว Capy (pet) บนหน้าจอ (คลิก = เปิด · ลากย้าย · คลิกขวา = เมนู)</span><input type="checkbox" class="px-check" id="pref-pet" ${config.showPet !== false ? 'checked' : ''}></div>
+    <label class="pref"><span>ขนาดตัว Capy</span><select id="pref-pet-size">${[80,112,144].map(n => `<option value="${n}" ${n === (config.petSize || 112) ? 'selected' : ''}>${n} px</option>`).join('')}</select></label>
     <div class="btn-wrap">
       <button class="small-btn" id="pref-testnotify">ทดสอบแจ้งเตือน</button>
       <button class="small-btn" id="pref-detect">ตรวจหา CLI ในเครื่อง</button>
@@ -285,7 +286,17 @@ function clearConfirm() {
 }
 
 // ---------- render ----------
+function syncPetControls() {
+  const visible = config.showPet !== false;
+  $('#btn-pet span').textContent = I18N.translate(visible ? 'ซ่อน Capy' : 'แสดง Capy', config.langResolved);
+  const pref = $('#pref-pet');
+  if (pref) pref.checked = visible;
+  const size = $('#pref-pet-size');
+  if (size) size.value = String(config.petSize || 112);
+}
+
 function render() {
+  syncPetControls();
   const inSettings = view !== 'main';
   $('#view-main').classList.toggle('hidden', inSettings);
   $('#view-settings').classList.toggle('hidden', !inSettings);
@@ -305,6 +316,11 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const d = b.dataset;
   if (d.dash) return Dashboard.click(d.dash);
+  if (b.id === 'btn-pet') {
+    config = await capy.savePrefs({ showPet: config.showPet === false });
+    syncPetControls();
+    return;
+  }
   if (b.id === 'btn-close') return capy.hide();
   if (b.id === 'btn-refresh') { capy.refresh(); return; }
   if (b.id === 'btn-settings') { clearConfirm(); view = view === 'main' ? 'settings' : 'main'; return render(); }
@@ -416,7 +432,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (b.id === 'pref-runout') { config = await capy.savePrefs({ notifyRunout: b.checked }); return; }
-  if (b.id === 'pref-pet') { config = await capy.savePrefs({ showPet: b.checked }); return; }
+  if (b.id === 'pref-pet') { config = await capy.savePrefs({ showPet: b.checked }); syncPetControls(); return; }
   if (b.id === 'pref-bar') { config = await capy.savePrefs({ showBar: b.checked }); return; }
   if (b.id === 'pref-testnotify') { capy.testNotify?.(); return; }
   if (b.id === 'pref-detect') {
@@ -431,6 +447,11 @@ document.addEventListener('click', async e => {
   if (b.id === 'pref-log') return capy.openLog();
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'pref-pet-size') {
+    config = await capy.savePrefs({ petSize: Number(e.target.value) });
+    syncPetControls();
+    return;
+  }
   if (view === 'dashboard') return Dashboard.change(e.target);
   if (e.target.id === 'pref-lang') { config = await capy.savePrefs({ lang: e.target.value }); window.I18N_DOM.setLang(config.langResolved); return; }
   if (e.target.id === 'pref-refresh-fast') config = await capy.savePrefs({ refreshFastMinutes: Number(e.target.value) });
@@ -485,6 +506,6 @@ function alertBox(msg, ok = false) {
       renderLead();
     } else render();
   });
-  capy.onConfig(c => { config = c; QuickChat.localize(); window.I18N_DOM.setLang(config.langResolved); if (view === 'main') render(); });
+  capy.onConfig(c => { config = c; syncPetControls(); QuickChat.localize(); window.I18N_DOM.setLang(config.langResolved); if (view === 'main') render(); });
   setInterval(() => { if (view === 'main') renderMain(); $('#foot-left').textContent = ago(Math.max(0, ...Object.values(state).map(s => s.updatedAt || 0))) || '–'; }, 30000);
 })();

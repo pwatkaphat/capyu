@@ -348,7 +348,7 @@ function updateTray() {
   if (msg !== lastTray) { lastTray = msg; out({ t: 'op', op: 'tray', ...JSON.parse(msg) }); }
 }
 function push() { sendAll('state', state); updateTray(); }
-function pushCfg() { hostOp('cfg', { lang: lang(), pinned: !!config.pinned, showBar: config.showBar !== false, barLeft: Number.isFinite(config.barLeft) ? config.barLeft : null, showPet: config.showPet !== false, petX: Number.isFinite(config.petX) ? config.petX : null, petY: Number.isFinite(config.petY) ? config.petY : null }); }
+function pushCfg() { hostOp('cfg', { lang: lang(), pinned: !!config.pinned, showBar: config.showBar !== false, barLeft: Number.isFinite(config.barLeft) ? config.barLeft : null, showPet: config.showPet !== false, petSize: config.petSize || 112, petX: Number.isFinite(config.petX) ? config.petX : null, petY: Number.isFinite(config.petY) ? config.petY : null }); }
 
 // ---------- refresh ----------
 function intervalMsFor(inst) {
@@ -524,6 +524,7 @@ const invoke = {
     if (Array.isArray(prefs.collapsedCards)) config.collapsedCards = prefs.collapsedCards.filter(x => typeof x === 'string').slice(0, 100);
     if (prefs.notifyRunout !== undefined) config.notifyRunout = !!prefs.notifyRunout;
     if (prefs.showPet !== undefined) config.showPet = !!prefs.showPet;
+    if ([80,112,144].includes(prefs.petSize)) config.petSize = prefs.petSize;
     if (prefs.lang !== undefined) { config.lang = ['auto', 'th', 'en', 'zh'].includes(prefs.lang) ? prefs.lang : 'auto'; lastTray = ''; updateTray(); }
     if (prefs.resetBar) delete config.barLeft;
     saveConfig(config); schedule(); pushCfg();
@@ -552,7 +553,7 @@ const menu = {
   'resetbar': () => { delete config.barLeft; saveConfig(config); pushCfg(); hostOp('bar', { reset: true }); },
   'autostart': v => { HELLO.autoStart = !!v; sendAll('config', publicConfig()); },
   'showpet': v => { config.showPet = !!v; saveConfig(config); pushCfg(); sendAll('config', publicConfig()); },
-  'pet-size': v => { if ([80,112,144].includes(v)) { config.petSize = v; saveConfig(config); sendAll('config', publicConfig()); } },
+  'pet-size': v => { if ([80,112,144].includes(v)) { config.petSize = v; saveConfig(config); pushCfg(); sendAll('config', publicConfig()); } },
   'pet-moved': v => { if (Array.isArray(v)) { config.petX = Math.round(v[0]); config.petY = Math.round(v[1]); saveConfig(config); pushCfg(); } },
   'bar-moved': left => { config.barLeft = Math.max(0, Math.round(left)); saveConfig(config); pushCfg(); },
 };

@@ -14,6 +14,13 @@ async function smoke() {
   const fit=()=>check($('#view-settings').scrollWidth <= $('#view-settings').clientWidth,'horizontal overflow');
   await tick();
   check($('.dash-switch') && $('.dash-stamp') && $('.meter .dash-note'),'suggestion, freshness and budget');
+  const petLabel = () => $('#btn-pet span').textContent;
+  const label = petLabel();
+  check($('#btn-pet img').naturalWidth > 0, 'Capy logo');
+  await click('#btn-pet');
+  check(config.showPet === false && petLabel() !== label, 'hide pet');
+  await click('#btn-pet');
+  check(config.showPet === true && petLabel() === label, 'show pet');
   await click('#ask-capy');
   const chat = $('#quick-chat');
   check(chat.open && chat.scrollWidth<=chat.clientWidth,'quick chat layout');
@@ -43,6 +50,13 @@ async function smoke() {
   await click('#ask-close');
   check(!chat.open && !chat.querySelector('section').children.length,'clear chat');
   await click('#btn-settings');
+  for (const size of [80,144,112]) {
+    const select = $('#pref-pet-size');
+    select.value = String(size);
+    select.dispatchEvent(new Event('change', { bubbles:true }));
+    await tick();
+    check(config.petSize === size, 'pet size preference');
+  }
   await click('#pref-cli'); check(config.allowCli===false,'disable background CLIs');
   await click('#btn-settings');
   await click('[data-enable-agy]');

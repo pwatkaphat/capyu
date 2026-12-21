@@ -117,10 +117,25 @@
     capy.petCapture?.(false);
     try { el.releasePointerCapture(e.pointerId); } catch {}
     if (wasDrag) { capy.petDrop(); react('jump', 910); hop(); return; }
+    clickPet();
+  });
+  function clickPet() {
     const now = Date.now();
     if (now - lastClick < 380) { lastClick = 0; react('pat', 1820); hop(); for (let i = 0; i < 3; i++) setTimeout(() => fx(pick(['💕', '✨', '🍊'])), i * 140); say(pick(S[L()].pat), 3500); return; }
     lastClick = now; hop();
     setTimeout(() => { if (lastClick === now) { lastClick = 0; say(statusLine(summary()), 5000); capy.petClick(); } }, 390);
+  }
+  capy.onPetInput?.(action => {
+    if (action === 'click') return clickPet();
+    if (action === 'wave') {
+      if (mood === 'chill' && !el.dataset.action) react('wave', 1280);
+      return;
+    }
+    lastClick = 0;
+    dragging = action === 'left' || action === 'right';
+    el.classList.toggle('drag', dragging);
+    if (dragging) el.dataset.direction = action;
+    if (action === 'jump') { react('jump', 910); hop(); }
   });
   document.addEventListener('contextmenu', e => { e.preventDefault(); capy.petMenu(); });
 

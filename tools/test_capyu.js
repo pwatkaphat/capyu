@@ -7,6 +7,34 @@ const { validDays, resolveNextBillingDate } = require('../src/renderer/billing')
 const { parseBillingDays, createBillingTracker } = require('../src/alerts');
 const forecast = require('../src/forecast');
 
+test('Native pet menu and settings persist the same size and position for the host and renderer', () => {
+  const src = fs.readFileSync(require.resolve('../src/native-main'), 'utf8');
+  const config = {};
+  let saved, host, renderer;
+  const ctx = {
+    config, Insights:I, lang:()=> 'th', schedule:()=>{}, setCliEnabled:()=>{},
+    saveConfig:c=>{saved={...c};}, publicConfig:()=>({...config}),
+    hostOp:(op,data)=>{if (op==='cfg') host=data;}, sendAll:(_,data)=>{renderer=data;}
+  };
+  const {menu,invoke} = vm.runInNewContext([
+    src.match(/function pushCfg\(\).*$/m)[0],
+    ...['invoke','menu'].map(name=>src.slice(src.indexOf('const '+name+' = {'),src.indexOf('\n};',src.indexOf('const '+name+' = {'))+3)),
+    '({menu,invoke})'
+  ].join('\n'),ctx);
+  menu['pet-moved']([-40,300]);
+  for (const size of [80,144,112]) {
+    if (size===144) invoke['save-prefs']({petSize:size});
+    else menu['pet-size'](size);
+    for (const c of [saved,host,renderer]) {
+      assert.equal(c.petSize,size);
+      assert.equal(c.petX,-40);
+      assert.equal(c.petY,300);
+    }
+  }
+  invoke['save-prefs']({petSize:1});
+  assert.equal(saved.petSize,112);
+});
+
 test('Reject impossible dates and invalid reminder tokens; preserve month-end rules', () => {
   const now = new Date(2027,2,1);
   for (const s of ['2027-02-30','2027-13-01','2027-02-29','2028-01-00','2028-01-02x','-1'])

@@ -765,6 +765,7 @@ ipcMain.handle('save-prefs', (_e, prefs) => {
   if (Array.isArray(prefs.collapsedCards)) config.collapsedCards = prefs.collapsedCards.filter(x => typeof x === 'string').slice(0, 100);
   if (prefs.notifyRunout !== undefined) config.notifyRunout = !!prefs.notifyRunout;
   if (prefs.showPet !== undefined) { config.showPet = !!prefs.showPet; config.showPet ? createPet() : destroyPet(); }
+  if ([80,112,144].includes(prefs.petSize)) { config.petSize = prefs.petSize; if (pet && !pet.isDestroyed()) placePet(); }
   if (prefs.showBar !== undefined) { config.showBar = !!prefs.showBar; config.showBar ? createBar() : destroyBar(); }
   if (prefs.resetBar) { delete config.barLeft; placeBar(); }
   saveConfig(config); schedule();

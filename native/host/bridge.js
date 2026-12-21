@@ -2,7 +2,7 @@
 // the Electron preload exposed, so the renderer files (app.js / bar.js) run unchanged.
 (function () {
   const pend = new Map(); let seq = 0;
-  const L = { ask: [], state: [], icons: [], config: [] };
+  const L = { ask: [], state: [], icons: [], config: [], petInput: [] };
   const post = o => window.chrome.webview.postMessage(o);
   window.chrome.webview.addEventListener('message', e => {
     const m = e.data;
@@ -33,6 +33,7 @@
     barSize: w => snd('bar-size', isBar ? w - 4 : w),
     barClick: () => snd('bar-click'),
     petClick: () => snd('pet-click'),
+    onPetInput: cb => L.petInput.push(cb),
     petMenu: () => snd('pet-menu'),
     petMove: (dx, dy) => snd('pet-move', dx, dy),
     petDrop: () => snd('pet-drop'),

@@ -120,6 +120,79 @@ namespace CapyU
         }
     }
 
+    // A colour-keyed WebView can pass mouse input through to the desktop.
+    // Keep a nonzero-alpha owned window only over the pet, never over its bubble.
+    sealed class PetInput : Form
+    {
+        public Action<int,int> MoveBy;
+        public Action DropPet, ShowMenu;
+        public Action<string> Signal;
+        Point last;
+        bool pressed, moving;
+        string direction;
+        public PetInput()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            TopMost = true;
+            AutoScaleMode = AutoScaleMode.None;
+            Opacity = 0.01;
+            Cursor = Cursors.Hand;
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get { var cp = base.CreateParams; cp.ExStyle |= 0x08000080; return cp; }
+        }
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            if (!pressed) Signal("wave");
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            last = PointToScreen(e.Location);
+            pressed = true; moving = false; direction = null;
+            Capture = true;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!pressed) return;
+            Point p = PointToScreen(e.Location);
+            int dx = p.X - last.X, dy = p.Y - last.Y;
+            if (!moving && Math.Abs(dx) < 4 && Math.Abs(dy) < 4) return;
+            if (dx == 0 && dy == 0) return;
+            moving = true;
+            last = p;
+            string next = dx < 0 ? "left" : dx > 0 ? "right" : direction ?? "right";
+            if (next != direction) { direction = next; Signal(next); }
+            MoveBy(dx, dy);
+        }
+        void Finish(bool click)
+        {
+            if (!pressed) return;
+            pressed = false;
+            Capture = false;
+            if (moving) { moving = false; DropPet(); Signal("jump"); }
+            else if (click) Signal("click");
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture) Finish(false);
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Right) ShowMenu();
+            if (e.Button == MouseButtons.Left) Finish(true);
+        }
+    }
+
     static class App
     {
         static string appDir, dataDir, nodeExe;
@@ -127,11 +200,13 @@ namespace CapyU
         static StreamWriter coreIn;
         static readonly object writeLock = new object();
         static WebForm popup, bar, pet;
+        static PetInput petInput;
+        static int petSize = 112;
         static NotifyIcon tray;
         static ContextMenuStrip trayMenu, barMenu, petMenu;
-        static ToolStripMenuItem miShowBar, miAutoStart, miShowPet;
+        static ToolStripMenuItem miShowBar, miAutoStart, miShowPet, miBarPet;
         static bool showPet = true;
-        static double petXDip = -1, petYDip = -1;
+        static double petXDip = double.NaN, petYDip = double.NaN;
         static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         static readonly Dictionary<string, Icon> trayIcons = new Dictionary<string, Icon>();
         static bool pinned, showBar = true, popupPlaced;
@@ -170,6 +245,13 @@ namespace CapyU
             popup = new WebForm("popup", false);
             bar = new WebForm("bar", true);
             pet = new WebForm("pet", false, true);
+            petInput = new PetInput();
+            petInput.MoveBy = MovePet;
+            petInput.DropPet = DropPet;
+            petInput.ShowMenu = delegate { petMenu.Show(Cursor.Position); };
+            petInput.Signal = delegate(string action) { pet.Post(json.Serialize(new { ch = "petInput", data = action })); };
+            pet.LocationChanged += delegate { AlignPetInput(); };
+            pet.SizeChanged += delegate { AlignPetInput(); };
             popup.OnMessage = OnWebMessage; bar.OnMessage = OnWebMessage; pet.OnMessage = OnWebMessage;
             popup.Deactivate += delegate { if (!pinned && popup.Visible) popup.Hide(); };
             popup.VisibleChanged += delegate { if (!popup.Visible) lastHide = DateTime.Now; };
@@ -242,13 +324,10 @@ namespace CapyU
                             if (args != null && args.Length > 1)
                             {
                                 float sc = pet.UiScale;
-                                Rectangle vs = SystemInformation.VirtualScreen;
-                                int nx = pet.Left + (int)Math.Round(Convert.ToDouble(args[0]) * sc), ny = pet.Top + (int)Math.Round(Convert.ToDouble(args[1]) * sc);
-                                nx = Math.Max(vs.Left - pet.Width / 2, Math.Min(nx, vs.Right - pet.Width / 2)); ny = Math.Max(vs.Top, Math.Min(ny, vs.Bottom - pet.Height / 2));
-                                pet.Location = new Point(nx, ny);
+                                MovePet((int)Math.Round(Convert.ToDouble(args[0]) * sc), (int)Math.Round(Convert.ToDouble(args[1]) * sc));
                             }
                             return;
-                        case "pet-drop": petXDip = pet.Left / pet.UiScale; petYDip = pet.Top / pet.UiScale; Menu("pet-moved", new double[] { petXDip, petYDip }); return;
+                        case "pet-drop": DropPet(); return;
                         case "hide": popup.Hide(); return;
                         case "quit": Quit(); return;
                     }
@@ -374,10 +453,14 @@ namespace CapyU
                     barLeftDip = m.ContainsKey("barLeft") && m["barLeft"] != null ? Convert.ToDouble(m["barLeft"]) : -1;
                     if (miShowBar != null) miShowBar.Checked = showBar;
                     ApplyBar();
+                    int size = m.ContainsKey("petSize") ? Convert.ToInt32(m["petSize"]) : 112;
+                    petSize = size == 80 || size == 144 ? size : 112;
+                    foreach (ToolStripItem item in petMenu.Items)
+                        if (item.Tag is int) ((ToolStripMenuItem)item).Checked = (int)item.Tag == petSize;
                     showPet = !m.ContainsKey("showPet") || B(m, "showPet");
-                    petXDip = m.ContainsKey("petX") && m["petX"] != null ? Convert.ToDouble(m["petX"]) : -1;
-                    petYDip = m.ContainsKey("petY") && m["petY"] != null ? Convert.ToDouble(m["petY"]) : -1;
-                    if (miShowPet != null) miShowPet.Checked = showPet;
+                    petXDip = m.ContainsKey("petX") && m["petX"] != null ? Convert.ToDouble(m["petX"]) : double.NaN;
+                    petYDip = m.ContainsKey("petY") && m["petY"] != null ? Convert.ToDouble(m["petY"]) : double.NaN;
+                    if (miShowPet != null) miShowPet.Checked = miBarPet.Checked = showPet;
                     ApplyPet();
                     break;
                 case "bar": if (B(m, "reset")) { barLeftDip = -1; PlaceBar(); } break;
@@ -440,6 +523,12 @@ namespace CapyU
             m["t"] = "menu"; m["id"] = id; m["value"] = value;
             ToCore(json.Serialize(m));
         }
+        static void SetPetVisible(bool visible)
+        {
+            showPet = miShowPet.Checked = miBarPet.Checked = visible;
+            ApplyPet();
+            Menu("showpet", visible);
+        }
         static void BuildTray()
         {
             tray = new NotifyIcon();
@@ -455,8 +544,8 @@ namespace CapyU
             trayMenu.Items.Add(Item("open", delegate { TogglePopup(true, Rectangle.Empty); }));
             trayMenu.Items.Add(Item("refresh", delegate { Menu("refresh", null); }));
             trayMenu.Items.Add(miShowBar);
-            miShowPet = Item("showpet", delegate { showPet = miShowPet.Checked; ApplyPet(); Menu("showpet", showPet); });
-            miShowPet.CheckOnClick = true; miShowPet.Checked = true;
+            miShowPet = Item("showpet", delegate { SetPetVisible(!showPet); });
+            miShowPet.Checked = true;
             trayMenu.Items.Add(miShowPet);
             trayMenu.Items.Add(Item("log", delegate { OpenTarget(Path.Combine(dataDir, "capy-log.txt")); }));
             trayMenu.Items.Add(new ToolStripSeparator());
@@ -469,6 +558,9 @@ namespace CapyU
             barMenu.Items.Add(Item("open", delegate { TogglePopup(true, bar.Bounds); }));
             barMenu.Items.Add(Item("refresh", delegate { Menu("refresh", null); }));
             barMenu.Items.Add(new ToolStripSeparator());
+            miBarPet = Item("showpet", delegate { SetPetVisible(!showPet); });
+            miBarPet.Checked = true;
+            barMenu.Items.Add(miBarPet);
             barMenu.Items.Add(Item("reset", delegate { barLeftDip = -1; PlaceBar(); Menu("resetbar", null); }));
             barMenu.Items.Add(Item("hidebar", delegate { showBar = false; miShowBar.Checked = false; ApplyBar(); Menu("showbar", false); }));
             barMenu.Items.Add(Item("log", delegate { OpenTarget(Path.Combine(dataDir, "capy-log.txt")); }));
@@ -481,9 +573,9 @@ namespace CapyU
             petMenu.Items.Add(Item("ask", delegate { TogglePopup(true, pet.Bounds); popup.Post("{\"ch\":\"ask\"}"); }));
             foreach (int size in new[] { 80, 112, 144 }) {
                 int pixels = size;
-                petMenu.Items.Add(new ToolStripMenuItem("Capy  " + pixels + " px", null, delegate { Menu("pet-size", pixels); }));
+                petMenu.Items.Add(new ToolStripMenuItem("Capy  " + pixels + " px", null, delegate { Menu("pet-size", pixels); }) { Tag = pixels });
             }
-            petMenu.Items.Add(Item("hidepet", delegate { showPet = false; miShowPet.Checked = false; ApplyPet(); Menu("showpet", false); }));
+            petMenu.Items.Add(Item("hidepet", delegate { SetPetVisible(false); }));
             petMenu.Items.Add(new ToolStripSeparator());
             petMenu.Items.Add(Item("quit", delegate { Quit(); }));
         }
@@ -528,19 +620,47 @@ namespace CapyU
         static void ApplyPet()
         {
             if (pet == null) return;
-            if (showPet) { PlacePet(); if (!pet.Visible) pet.Show(); }
-            else if (pet.Visible) pet.Hide();
+            if (showPet)
+            {
+                PlacePet();
+                if (!pet.Visible) pet.Show();
+                AlignPetInput();
+                if (!petInput.Visible) petInput.Show(pet);
+            }
+            else { petInput.Hide(); pet.Hide(); }
+        }
+        static void AlignPetInput()
+        {
+            float scale = pet.UiScale;
+            int w = (int)Math.Round(petSize * scale), h = (int)Math.Round(petSize * .9 * scale);
+            petInput.Bounds = new Rectangle(pet.Left + (pet.Width - w) / 2, pet.Bottom - h - (int)Math.Round(4 * scale), w, h);
+        }
+        static void MovePet(int dx, int dy)
+        {
+            pet.Location = ClampPet(pet.Left + dx, pet.Top + dy);
+        }
+        static Point ClampPet(int x, int y)
+        {
+            // Constrain the canvas, not the transparent space around it.
+            int inset = (pet.Width - (int)Math.Round(petSize * pet.UiScale)) / 2;
+            int above = pet.Height - (int)Math.Round((petSize * .9 + 4) * pet.UiScale);
+            Rectangle vs = SystemInformation.VirtualScreen;
+            return new Point(Math.Max(vs.Left - inset, Math.Min(x, vs.Right - pet.Width + inset)),
+                             Math.Max(vs.Top - above, Math.Min(y, vs.Bottom - pet.Height)));
+        }
+        static void DropPet()
+        {
+            petXDip = pet.Left / pet.UiScale; petYDip = pet.Top / pet.UiScale;
+            Menu("pet-moved", new double[] { petXDip, petYDip });
         }
         static void PlacePet()
         {
             float sc = pet.UiScale;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             int x, y;
-            if (petXDip >= 0 && petYDip >= 0) { x = (int)Math.Round(petXDip * sc); y = (int)Math.Round(petYDip * sc); }
+            if (!double.IsNaN(petXDip) && !double.IsNaN(petYDip)) { x = (int)Math.Round(petXDip * sc); y = (int)Math.Round(petYDip * sc); }
             else { x = wa.Right - pet.Width - (int)(8 * sc); y = wa.Bottom - pet.Height + (int)(4 * sc); }
-            Rectangle vs = SystemInformation.VirtualScreen;
-            x = Math.Max(vs.Left, Math.Min(x, vs.Right - pet.Width)); y = Math.Max(vs.Top, Math.Min(y, vs.Bottom - pet.Height));
-            if (!pet.Visible || pet.Location != new Point(x, y)) pet.Location = new Point(x, y);
+            pet.Location = ClampPet(x, y);
         }
 
         // ---------- taskbar strip ----------
