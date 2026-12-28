@@ -17,7 +17,10 @@ function readGeminiUsage(cwd) {
   const installed = process.platform === 'win32' && process.env.LOCALAPPDATA
     ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : null;
   const program = installed && fs.existsSync(installed) ? installed : 'agy';
-  return execute(program, ['usage','--json'], {cwd,timeout:12000,maxBuffer:128*1024});
+  // agy starts a detached background updater, and on Windows that updater's own child opens a visible terminal
+  // window. Turn the updater off for this read only; agy still updates itself when the user runs it.
+  const env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: '1' };
+  return execute(program, ['usage','--json'], {cwd,env,timeout:12000,maxBuffer:128*1024});
 }
 function cliEnabled() { return enabled && process.env.CAPY_NO_CLI_AUTO !== '1'; }
 
@@ -25,10 +28,10 @@ function runCli(program, args, { cwd, timeout = 5000, maxBuffer = 1024 * 1024 } 
   if (!cliEnabled()) return Promise.reject(Object.assign(new Error('CLI disabled'), { code: 'CLI_DISABLED' }));
   return execute(program,args,{cwd,timeout,maxBuffer});
 }
-function execute(program,args,{cwd,timeout,maxBuffer}) {
+function execute(program,args,{cwd,env,timeout,maxBuffer}) {
   return new Promise((resolve, reject) => {
     const child = execFile(program, args, {
-      cwd, timeout, maxBuffer, encoding: 'utf8', windowsHide: true, shell: false,
+      cwd, env, timeout, maxBuffer, encoding: 'utf8', windowsHide: true, shell: false,
     }, (err, stdout) => {
       // Do not copy command arguments or output into provider errors or logs.
       if (err) reject(Object.assign(new Error('CLI failed'), { code: err.code }));

@@ -212,6 +212,7 @@ test('Gemini-only permission reads agy usage without unlocking any other CLI', a
   const proc = {platform:'win32',env:{}};
   const cp = {execFile(program,args,opts,done) {
     calls.push([program,...args]);
+    assert.equal(opts.env.AGY_CLI_DISABLE_AUTO_UPDATE,'1');
     queueMicrotask(() => done(null,JSON.stringify({status:'SUCCESS',command:{name:'usage',data:{
       groups:[{name:'Gemini Models',buckets:[
         {window:'weekly',remaining_fraction:0.28,reset_time:'2027-02-01T00:00:00Z'},
